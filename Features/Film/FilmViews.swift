@@ -112,6 +112,7 @@ private struct FilmPlayerView: View {
     @State private var note = ""
     @State private var markerError: String?
     @State private var reviewing = false
+    @AppStorage("localAssistantEnabled") private var localAssistantEnabled = true
 
     var body: some View {
         List {
@@ -131,7 +132,9 @@ private struct FilmPlayerView: View {
                         markerTime = seconds.isFinite ? min(max(0, seconds), clip.duration) : 0
                         note = ""
                     }
-                    Button("Review with Local Assistant", systemImage: "film") { reviewing = true; player.pause() }
+                    if localAssistantEnabled {
+                        Button("Review with Local Assistant", systemImage: "film") { reviewing = true; player.pause() }
+                    }
                 } else {
                     Text("The saved video isn’t available on this device.").foregroundStyle(.secondary)
                 }

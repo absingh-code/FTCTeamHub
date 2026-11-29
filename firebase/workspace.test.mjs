@@ -320,6 +320,23 @@ test('event acknowledgements, moderation and season changes enforce scoped write
   await assertFails(getDoc(doc(viewer, `workspaces/${team}/seasonHistory/2027`)));
 });
 
+test('team leads confirm match logistics while scouts retain strategy edits', async () => {
+  const key = '2026:TEST:17';
+  const path = `workspaces/${team}/records/matchPlan:${key}`;
+  const original = { matchKey: key, strategy: 'Keep the lane clear' };
+  const start = record({ kind: 'matchPlan', key, actor: 'scout', fields: original });
+  await setDoc(doc(scout, path), start);
+  const updates = { ...original, field: 'Field 2', queueTime: 817628400, logisticsEditor: 'mentor', logisticsUpdated: 817628200 };
+  await assertFails(setDoc(doc(scout, path), record({ kind: 'matchPlan', key, actor: 'scout', prior: start.revision,
+    fields: { ...updates, logisticsEditor: 'scout' } })));
+  const confirmed = record({ kind: 'matchPlan', key, actor: 'mentor', prior: start.revision, fields: updates });
+  await setDoc(doc(leader, path), confirmed);
+  await assertFails(setDoc(doc(scout, path), record({ kind: 'matchPlan', key, actor: 'scout', prior: confirmed.revision, fields: original })));
+  await setDoc(doc(scout, path), record({ kind: 'matchPlan', key, actor: 'scout', prior: confirmed.revision,
+    fields: { ...updates, strategy: 'Use the outside lane' } }));
+  assert.equal((await getDoc(doc(viewer, path))).data().data.field, 'Field 2');
+});
+
 test('workspace restoration previews changes, preserves revisions and detects conflicts', async () => {
   const target = 'restoration-fixture';
   const key = id();

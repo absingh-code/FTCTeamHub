@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct TeamTabView: View {
     @Environment(AuthenticationViewModel.self) private var auth
     @Environment(\.teamWorkspace) private var workspace
+    @AppStorage("localAssistantEnabled") private var localAssistantEnabled = true
     @State private var showingInvite = false
 
     var body: some View {
@@ -22,7 +23,9 @@ struct TeamTabView: View {
                     NavigationLink { FilmLibraryView(library: workspace.film) } label: { Label("Match Film", systemImage: "film") }
                     NavigationLink { ScrimmagesView(workspace: workspace) } label: { Label("Scrimmages", systemImage: "flag.2.crossed") }
                 }
-                NavigationLink { LocalAssistantView() } label: { Label("Local Assistant", systemImage: "text.bubble") }
+                if localAssistantEnabled {
+                    NavigationLink { LocalAssistantView() } label: { Label("Local Assistant", systemImage: "text.bubble") }
+                }
             }
             if let workspace {
                 Section("Communication") {
@@ -193,6 +196,7 @@ private struct InviteView: View {
 struct AccountSettingsView: View {
     @Environment(AuthenticationViewModel.self) private var auth
     @AppStorage("appearance") private var appearance = Appearance.system.rawValue
+    @AppStorage("localAssistantEnabled") private var localAssistantEnabled = true
     @State private var signOut = false
     @State private var archive: LegacyArchive?
     @State private var exporting = false
@@ -218,6 +222,7 @@ struct AccountSettingsView: View {
                 Picker("Appearance", selection: $appearance) {
                     ForEach(Appearance.allCases) { Text($0.rawValue).tag($0.rawValue) }
                 }
+                Toggle("Local Assistant", isOn: $localAssistantEnabled)
                 let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
                 let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
                 LabeledContent("Version", value: "\(version) (\(build))")

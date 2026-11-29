@@ -786,6 +786,10 @@ private struct MatchPlanPayload: Codable {
     let strategy: String
     let reminders: String
     let updated: Date
+    let field: String?
+    let queueTime: Date?
+    let logisticsEditor: String?
+    let logisticsUpdated: Date?
 
     init(_ row: MatchPlan) {
         matchKey = row.matchKey
@@ -793,6 +797,10 @@ private struct MatchPlanPayload: Codable {
         strategy = row.strategy
         reminders = row.reminders
         updated = row.updated
+        field = row.field
+        queueTime = row.queueTime
+        logisticsEditor = row.logisticsEditor
+        logisticsUpdated = row.logisticsUpdated
     }
 
     @MainActor
@@ -804,6 +812,10 @@ private struct MatchPlanPayload: Codable {
         row.strategy = strategy
         row.reminders = reminders
         row.updated = updated
+        row.field = field
+        row.queueTime = queueTime
+        row.logisticsEditor = logisticsEditor
+        row.logisticsUpdated = logisticsUpdated
         if existing == nil { context.insert(row) }
     }
 

@@ -368,6 +368,10 @@ final class MatchPlan {
     var strategy: String
     var reminders: String
     var updated: Date
+    var field: String?
+    var queueTime: Date?
+    var logisticsEditor: String?
+    var logisticsUpdated: Date?
 
     init(matchKey: String, autonomous: String, strategy: String, reminders: String) {
         self.matchKey = matchKey

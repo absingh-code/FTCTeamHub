@@ -200,7 +200,7 @@ struct MatchDetailView: View {
     }
 }
 
-private struct MatchPlanEditor: View {
+struct MatchPlanEditor: View {
     let event: FTCEvent
     let match: FTCMatch
     let directory: TeamDirectory
@@ -213,6 +213,9 @@ private struct MatchPlanEditor: View {
     @State private var auto = ""
     @State private var strategy = ""
     @State private var reminders = ""
+    @State private var field = ""
+    @State private var hasQueueTime = false
+    @State private var queueTime = Date.now
     @State private var error: String?
 
     init(event: FTCEvent, match: FTCMatch, directory: TeamDirectory) {
@@ -252,19 +255,32 @@ private struct MatchPlanEditor: View {
                     TextField("Alliance roles and match strategy", text: $strategy, axis: .vertical).lineLimit(3...7)
                     TextField("Drive team reminders", text: $reminders, axis: .vertical).lineLimit(2...5)
                 }
+                if shared?.team.canCoordinate == true {
+                    Section("Confirmed Logistics") {
+                        TextField("Field", text: $field)
+                        Toggle("Queue or check-in time confirmed", isOn: $hasQueueTime)
+                        if hasQueueTime { DatePicker("Queue or check-in", selection: $queueTime) }
+                    }
+                    .environment(\.timeZone, event.zone)
+                }
                 FormSaveError(message: error)
             }
             .navigationTitle("Strategy Plan")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(shared?.team.canEdit == false) }
             }
             .onAppear {
                 if let plan = plans.first {
                     auto = plan.autonomous
                     strategy = plan.strategy
                     reminders = plan.reminders
+                    field = plan.field ?? ""
+                    hasQueueTime = plan.queueTime != nil
+                    queueTime = plan.queueTime ?? match.scheduledDate ?? .now
+                } else {
+                    queueTime = match.scheduledDate ?? .now
                 }
             }
         }
@@ -277,6 +293,16 @@ private struct MatchPlanEditor: View {
         plan.strategy = strategy.trimmed
         plan.reminders = reminders.trimmed
         plan.updated = .now
+        if let shared, shared.team.canCoordinate {
+            let value = field.trimmed.isEmpty ? nil : String(field.trimmed.prefix(120))
+            let time = hasQueueTime ? queueTime : nil
+            if value != plan.field || time != plan.queueTime {
+                plan.field = value
+                plan.queueTime = time
+                plan.logisticsEditor = shared.uid
+                plan.logisticsUpdated = .now
+            }
+        }
         do {
             try saveWorkspace(context, in: shared)
             dismiss()

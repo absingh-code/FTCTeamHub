@@ -14,7 +14,9 @@ struct MatchDayBrief: View {
     @Query private var reports: [MatchObservation]
     @Query private var runs: [ChecklistRun]
     @Query private var tasks: [TaskItem]
+    @Query private var plans: [MatchPlan]
     @State private var scoutTarget: ScoutTarget?
+    @State private var editingLogistics = false
 
     private var mine: [ScoutAssignment] {
         assignments.filter { row in
@@ -36,6 +38,19 @@ struct MatchDayBrief: View {
             }
             if let workspace, let announcement = workspace.announcements.first(where: { $0.eventID == event.id }) {
                 Section("Pinned Event Update") { AnnouncementRow(announcement: announcement, workspace: workspace) }
+            }
+            if let plan = plans.first(where: { $0.matchKey == match.key.id }), plan.logisticsUpdated != nil {
+                Section("Team-Confirmed Logistics") {
+                    if let field = plan.field { LabeledContent("Field", value: field) }
+                    if let time = plan.queueTime {
+                        LabeledContent("Queue or check-in", value: time.formatted(eventTimeFormat))
+                    }
+                    if let date = plan.logisticsUpdated {
+                        let editor = workspace?.members.first(where: { $0.id == plan.logisticsEditor })?.name ?? "Team lead"
+                        Text("Updated by \(editor) · \(date.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
             }
             Section("Scouting") {
                 if mine.isEmpty { Text("You have no open assignment for this match.").foregroundStyle(.secondary) }
@@ -86,7 +101,19 @@ struct MatchDayBrief: View {
         }
         .navigationTitle("Match Day Brief")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if workspace?.team.canCoordinate == true {
+                Button("Edit Logistics", systemImage: "pencil") { editingLogistics = true }
+            }
+        }
         .sheet(item: $scoutTarget) { MatchReportStart(target: $0) }
+        .sheet(isPresented: $editingLogistics) { MatchPlanEditor(event: event, match: match, directory: directory) }
+    }
+
+    private var eventTimeFormat: Date.FormatStyle {
+        var format = Date.FormatStyle(date: .abbreviated, time: .shortened)
+        format.timeZone = event.zone
+        return format
     }
 }
 

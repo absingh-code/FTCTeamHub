@@ -34,6 +34,19 @@ final class WorkspaceSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testSignInAtAccessibilityTextSize() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing-login", "-appearance", "Dark",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Team Hub"].waitForExistence(timeout: 10))
+        let email = app.buttons["Continue with Email"]
+        if !email.isHittable { app.swipeUp() }
+        XCTAssertTrue(email.isHittable)
+        capture("Sign-in-accessibility-dark", from: app)
+    }
+
+    @MainActor
     func testOpenBriefAndUndoWatchlistRemoval() {
         let app = launchWorkspace(appearance: "Dark")
         let nextMatch = app.buttons["Open Match"]
