@@ -7,7 +7,7 @@ import XCTest
 @testable import FTCTeamHub
 
 final class NativeCollaborationTests: XCTestCase {
-    private let emulatorHost = "localhost"
+    private let emulatorHost = "127.0.0.1"
 
     @MainActor
     func testNativeClientsShareRecordsAndReplayDurableOutbox() async throws {
@@ -75,8 +75,9 @@ final class NativeCollaborationTests: XCTestCase {
         let result = try await auth.signIn(with: GoogleAuthProvider.credential(withIDToken: token, accessToken: ""))
         XCTAssertTrue(result.user.isEmailVerified)
         let db = Firestore.firestore(app: app)
-        db.useEmulator(withHost: emulatorHost, port: 8080)
         let settings = db.settings
+        settings.host = "\(emulatorHost):8080"
+        settings.isSSLEnabled = false
         settings.cacheSettings = MemoryCacheSettings()
         db.settings = settings
         return (result.user.uid, db)
