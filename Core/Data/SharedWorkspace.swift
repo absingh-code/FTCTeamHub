@@ -53,6 +53,8 @@ final class SharedWorkspace {
     let uid: String
     let tenant: DocumentReference
     let container: ModelContainer
+    let watchlist: SavedTeamsStore
+    let privateFolder: URL
 
     private(set) var members: [AppUser] = []
     private(set) var announcements: [WorkspaceMessage] = []
@@ -103,6 +105,10 @@ final class SharedWorkspace {
         self.uid = uid
         tenant = db.collection("workspaces").document(team.id)
         let folder = try WorkspaceStore.sharedFolder(project: db.app.options.projectID ?? "", team: team.id, uid: uid)
+        privateFolder = folder
+        watchlist = SavedTeamsStore(url: folder.appendingPathComponent("saved-teams.json"),
+             collection: db.collection("workspaceUsers").document(uid).collection("watchlists")
+                .document(team.id).collection("teams"))
         container = try WorkspaceStore.open(at: folder.appendingPathComponent("workspace.store"))
         container.mainContext.autosaveEnabled = false
         queueURL = folder.appendingPathComponent("outbox.json")
@@ -119,6 +125,7 @@ final class SharedWorkspace {
 
     func stop() {
         running = false
+        watchlist.stop()
         listeners.forEach { $0.remove() }
         listeners.removeAll()
         closeChat()

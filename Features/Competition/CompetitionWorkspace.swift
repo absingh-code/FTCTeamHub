@@ -26,6 +26,7 @@ final class CompetitionWorkspace {
     private(set) var eventError: String?
     private(set) var loadingEvents = false
     private(set) var selected: FTCEvent?
+    private(set) var followed: [FTCEvent] = []
     private(set) var detail: EventDetail?
     private(set) var loadingDetail = false
 
@@ -35,6 +36,9 @@ final class CompetitionWorkspace {
     init(teamNumber: Int = 36611, scope: String = "preview") {
         self.teamNumber = teamNumber
         selectionScope = scope
+        if let data = UserDefaults.standard.data(forKey: "followed-events-" + scope) {
+            followed = (try? JSONDecoder().decode([FTCEvent].self, from: data)) ?? []
+        }
         monitor.pathUpdateHandler = { [weak self] path in
             let state: ConnectionState = path.status == .satisfied ? .available : .offline
             Task { @MainActor in self?.connection = state }
@@ -76,16 +80,27 @@ final class CompetitionWorkspace {
     }
 
     func choose(_ event: FTCEvent) {
-        guard event.id != selected?.id else { return }
-        detail = nil
+        if event.id != selected?.id { detail = nil }
         selected = event
         UserDefaults.standard.set(event.id, forKey: selectionKey(event.season))
+        UserDefaults.standard.set(try? JSONEncoder().encode(event), forKey: selectionKey(event.season) + "-snapshot")
+    }
+
+    func toggleFollow(_ event: FTCEvent) {
+        if let index = followed.firstIndex(where: { $0.id == event.id }) { followed.remove(at: index) }
+        else { followed.append(event) }
+        UserDefaults.standard.set(try? JSONEncoder().encode(followed), forKey: "followed-events-" + selectionScope)
     }
 
     func loadEvents(refresh: Bool = false) async {
         let request = UUID()
         eventRequest = request
         let year = season
+        if selected == nil,
+           let data = UserDefaults.standard.data(forKey: selectionKey(year) + "-snapshot"),
+           let retained = try? JSONDecoder().decode(FTCEvent.self, from: data), retained.season == year {
+            selected = retained
+        }
         loadingEvents = true
         eventError = nil
         defer { if eventRequest == request { loadingEvents = false } }
@@ -94,8 +109,8 @@ final class CompetitionWorkspace {
             let feed = try await api.events(team: teamNumber, season: year, refresh: refresh)
             guard request == eventRequest, year == season else { return }
             events = feed
-            if let matching = feed.value.first(where: { $0.id == selected?.id }) {
-                selected = matching
+            if let active = selected {
+                if let matching = feed.value.first(where: { $0.id == active.id }) { selected = matching }
             } else {
                 let pref = UserDefaults.standard.string(forKey: selectionKey(year))
                 let choice = feed.value.first { $0.id == pref }
@@ -116,6 +131,16 @@ final class CompetitionWorkspace {
     }
 
     private func selectionKey(_ year: Int) -> String { "event-\(selectionScope)-\(year)" }
+
+    func refreshIfStale() async {
+        guard connection == .available, !loadingEvents, !loadingDetail else { return }
+        if events?.isStale != false {
+            await loadEvents(refresh: true)
+        }
+        if selected != nil, detail?.matches?.isStale != false {
+            await loadSelected(refresh: true)
+        }
+    }
 
     func loadSelected(refresh: Bool = false) async {
         let request = UUID()

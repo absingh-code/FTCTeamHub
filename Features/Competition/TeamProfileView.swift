@@ -37,7 +37,13 @@ struct TeamProfileView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: DS.Spacing.sm) {
-                    Text("#\(String(number))").font(.subheadline.monospacedDigit()).foregroundStyle(DS.Color.accent)
+                    HStack {
+                        Text("#\(String(number))").font(.subheadline.monospacedDigit()).foregroundStyle(DS.Color.accent)
+                        Spacer()
+                        BookmarkTeamButton(team: SavedTeam(number: number,
+                            name: team?.value.name ?? directory.names[number] ?? "Team \(number)",
+                            region: team?.value.location))
+                    }
                     Text(team?.value.name ?? directory.names[number] ?? "Team \(number)").font(DS.Font.display)
                     if let location = team?.value.location, !location.isEmpty {
                         Label(location, systemImage: "mappin")
@@ -63,6 +69,16 @@ struct TeamProfileView: View {
                 Text("Event Performance")
             } footer: {
                 Text("FTCScout estimates non-penalty offensive contribution from alliance scores. An estimate from a few matches can change quickly.")
+            }
+            if let next = matches.filter({ !$0.isPlayed && $0.teamNumbers.contains(number) &&
+                ($0.scheduledDate.map { $0 >= .now } ?? false) }).min(by: {
+                    ($0.scheduledDate ?? .distantFuture, $0.id) < ($1.scheduledDate ?? .distantFuture, $1.id)
+                }) {
+                Section("Next Match") {
+                    NavigationLink {
+                        MatchDetailView(event: event, match: next, directory: directory)
+                    } label: { MatchRow(match: next, zone: event.zone) }
+                }
             }
             Section("Match History · This Event") {
                 let teamMatches = matches.filter { $0.teamNumbers.contains(number) }
@@ -113,6 +129,8 @@ struct TeamProfileView: View {
             }
         }
         .navigationTitle("Team \(String(number))")
+        .scrollContentBackground(.hidden)
+        .background(DS.Color.background)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }

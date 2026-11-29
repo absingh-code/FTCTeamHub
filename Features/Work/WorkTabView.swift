@@ -11,24 +11,22 @@ struct WorkTabView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Picker("Work section", selection: $section) {
-                    ForEach(WorkSection.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, DS.Spacing.lg)
-                .padding(.vertical, DS.Spacing.md)
-
-                switch section {
-                case .tasks: TasksListView()
-                case .notebook: NotebookListView()
-                case .ideas: IdeasListView()
-                }
+        VStack(spacing: 0) {
+            Picker("Work section", selection: $section) {
+                ForEach(WorkSection.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
-            .background(DS.Color.background)
-            .navigationTitle("Work")
+            .pickerStyle(.segmented)
+            .padding(.horizontal, DS.Spacing.lg)
+            .padding(.vertical, DS.Spacing.md)
+
+            switch section {
+            case .tasks: TasksListView()
+            case .notebook: NotebookListView()
+            case .ideas: IdeasListView()
+            }
         }
+        .background(DS.Color.background)
+        .navigationTitle("Work")
     }
 }
 

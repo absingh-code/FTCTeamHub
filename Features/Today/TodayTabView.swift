@@ -11,9 +11,7 @@ struct TodayTabView: View {
     @Query private var tasks: [TaskItem]
     @Query(sort: \TeamEventRecord.date) private var localEvents: [TeamEventRecord]
     @Query(sort: \RobotIssue.updated, order: .reverse) private var issues: [RobotIssue]
-    @Query(sort: \ChecklistRun.started, order: .reverse) private var checks: [ChecklistRun]
-    @Query private var assignedScouting: [ScoutAssignment]
-    @Query private var observations: [MatchObservation]
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var addingIssue = false
     @State private var addingTask = false
 
@@ -31,41 +29,13 @@ struct TodayTabView: View {
         NavigationStack {
             List {
                 Section {
-                    if let team = auth.team {
-                        NavigationLink { TeamTabView() } label: {
-                            TeamIdentity(name: team.name, number: team.number)
-                                .padding(.vertical, DS.Spacing.sm)
-                        }
-                    }
-                    if let shared, !shared.online || !shared.pending.isEmpty {
-                        NavigationLink {
-                            SyncStatusView(workspace: shared)
-                        } label: {
-                            Label(shared.online ? "\(shared.pending.count) waiting to sync" : "Working offline",
-                                  systemImage: shared.online ? "arrow.trianglehead.clockwise" : "wifi.slash")
-                                .font(.subheadline)
-                        }
-                    }
+                    homeHeader
+                    nextMatch
+                    shortcuts
                 }
-                Section("Competition") {
-                    if let event = competition.selected, event.isCurrent || competition.upcomingMatch != nil {
-                        competitionSummary(event)
-                    } else {
-                        Button {
-                            openTab(.competition)
-                        } label: {
-                            VStack(alignment: .leading, spacing: DS.Spacing.xs) {
-                                Label("Competition Schedule", systemImage: "calendar")
-                                    .font(.headline)
-                                Text(competition.selected?.name ?? "Choose an event to view matches and rankings.")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, DS.Spacing.sm)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                .listRowInsets(EdgeInsets(top: 5, leading: DS.Spacing.xl, bottom: 5, trailing: DS.Spacing.xl))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
                 if let announcement = shared?.announcements.first {
                     Section("Team Announcement") { AnnouncementRow(announcement: announcement) }
                 }
@@ -135,7 +105,10 @@ struct TodayTabView: View {
                     }
                 }
             }
-            .navigationTitle("Today")
+            .scrollContentBackground(.hidden)
+            .background(DS.Color.background)
+            .navigationTitle("Home")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
@@ -150,50 +123,86 @@ struct TodayTabView: View {
         }
     }
 
-    @ViewBuilder
-    private func competitionSummary(_ event: FTCEvent) -> some View {
+    private var homeHeader: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.sm) {
-            Text(event.isCurrent ? "AT COMPETITION" : "UP NEXT")
-                .font(.caption.weight(.semibold))
-                .tracking(1)
-                .foregroundStyle(DS.Color.accent)
-                .accessibilityHidden(true)
-            Text(event.name).font(DS.Font.title)
-            if let location = event.venueLabel {
-                Text(location).font(.footnote).foregroundStyle(.secondary)
+            if let team = auth.team {
+                Button { openTab(.hub) } label: {
+                    TeamIdentity(name: team.name, number: team.number)
+                        .frame(maxWidth: .infinity, minHeight: DS.Control.minimum, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Open Team Hub")
+            }
+            if let shared, !shared.online || !shared.pending.isEmpty {
+                NavigationLink {
+                    SyncStatusView(workspace: shared)
+                } label: {
+                    Label(shared.online ? "\(shared.pending.count) waiting to sync" : "Working offline",
+                          systemImage: shared.online ? "arrow.clockwise" : "wifi.slash")
+                        .font(.footnote).foregroundStyle(DS.Color.detail)
+                }
             }
         }
-        .padding(.vertical, DS.Spacing.sm)
+        .padding(.vertical, DS.Spacing.xs)
+    }
 
-        if let match = competition.upcomingMatch, let detail = competition.detail {
-            NavigationLink {
-                MatchDetailView(event: event, match: match, directory: detail.directory)
-            } label: {
-                MatchRow(match: match, zone: event.zone)
-            }
-            let latest = checks.first { $0.matchKey == match.key.id && $0.templateKey == "pre-match" }
-            NavigationLink {
-                ChecklistHub(match: match, event: event)
-            } label: {
-                LabeledContent("Pre-match checklist", value: latest?.completed != nil ? "Complete" : latest == nil ? "Not started" : "In progress")
+    private var nextMatch: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.md) {
+            Label("Next Match", systemImage: "flag.checkered")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(DS.Color.accent)
+                .accessibilityAddTraits(.isHeader)
+            if let event = competition.selected, let match = competition.upcomingMatch, let detail = competition.detail {
+                Text(match.label).font(DS.Font.display).monospacedDigit()
+                Text(event.name).font(.subheadline).foregroundStyle(DS.Color.detail)
+                MatchTime(match: match)
+                    .environment(\.timeZone, event.zone)
+                    .font(.subheadline.monospacedDigit())
+                if let entry = match.competitors.first(where: { $0.teamNumber == competition.teamNumber }) {
+                    Label([entry.alliance.capitalized + " alliance", entry.station].compactMap { $0 }.joined(separator: " · "),
+                          systemImage: "location")
+                        .font(.footnote).foregroundStyle(DS.Color.detail)
+                }
+                if detail.hasCachedData || competition.connection == .offline {
+                    Label("Cached schedule", systemImage: "clock.arrow.circlepath").font(.footnote)
+                }
+                NavigationLink {
+                    MatchDayBrief(event: event, match: match, directory: detail.directory)
+                } label: { Label("Open Match", systemImage: "arrow.right") }
+                    .buttonStyle(HubPrimaryAction())
+            } else {
+                Text(competition.loadingEvents || competition.loadingDetail ? "Loading schedule" : "No upcoming match")
+                    .font(DS.Font.title)
+                if let event = competition.selected { Text(event.name).foregroundStyle(DS.Color.detail) }
+                Button("Open Event Schedule", systemImage: "calendar") { openTab(.competition) }
+                    .buttonStyle(HubPrimaryAction())
             }
         }
-        let scouting = assignedScouting.filter { assignment in
-            assignment.eventCode == event.code && assignment.author == auth.currentUser?.id &&
-            !observations.contains { $0.identity == assignment.identity && $0.submittedAt != nil }
-        }
-        if !scouting.isEmpty {
-            Button {
-                openTab(.scout)
-            } label: {
-                LabeledContent("Scouting assignments", value: "\(scouting.count) open")
-            }
-        }
-        if competition.detail?.hasCachedData == true {
-            Label("Showing previously downloaded schedule", systemImage: "clock.arrow.circlepath")
-                .font(.footnote).foregroundStyle(.secondary)
+        .modifier(HubSurface(raised: true))
+    }
+
+    private var shortcuts: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: DS.Spacing.md), count: textSize.isAccessibilitySize ? 1 : 2)
+        return LazyVGrid(columns: columns, spacing: DS.Spacing.md) {
+            shortcut("Start Scouting", icon: "binoculars", tab: .scout)
+            shortcut("Saved Teams", icon: "bookmark", tab: .savedTeams)
+            shortcut("Assignments", icon: "person.crop.rectangle", tab: .assignments)
+            shortcut("Event Schedule", icon: "calendar", tab: .competition)
         }
     }
+
+    private func shortcut(_ title: String, icon: String, tab: MainTabView.Tab) -> some View {
+        Button { openTab(tab) } label: {
+            VStack(alignment: .leading, spacing: DS.Spacing.sm) {
+                Image(systemName: icon).foregroundStyle(DS.Color.accent)
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(HubSurface())
+        }
+        .buttonStyle(.plain)
+    }
+
 }
 
 struct TaskRow: View {
@@ -208,7 +217,7 @@ struct TaskRow: View {
             HStack {
                 Text("\(task.priority.capitalized) priority")
                 if let deadline = task.deadline {
-                    Text(deadline, style: .date)
+                    Text(deadline, format: .dateTime.month(.abbreviated).day())
                 }
             }
             .font(.footnote)

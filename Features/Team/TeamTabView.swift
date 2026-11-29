@@ -14,6 +14,10 @@ struct TeamTabView: View {
                     Link("FIRST Team Profile", destination: URL(string: "https://ftc-events.firstinspires.org/team/\(team.number)")!)
                 }
             }
+            Section("Team Tools") {
+                NavigationLink(value: HubArea.work) { Label("Work", systemImage: "checklist") }
+                NavigationLink(value: HubArea.pit) { Label("Pit", systemImage: "wrench.and.screwdriver") }
+            }
             if let workspace {
                 Section("Communication") {
                     NavigationLink { TeamChatView(workspace: workspace) } label: {
@@ -45,8 +49,7 @@ struct TeamTabView: View {
                 }
             }
         }
-        .navigationTitle("Team")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Hub")
     }
 }
 

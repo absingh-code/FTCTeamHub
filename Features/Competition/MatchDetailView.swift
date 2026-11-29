@@ -102,10 +102,15 @@ struct MatchDetailView: View {
 
     private func competitorRow(_ entry: FTCMatch.Entry) -> some View {
         VStack(alignment: .leading, spacing: DS.Spacing.sm) {
-            NavigationLink {
-                teamProfile(entry.teamNumber)
-            } label: {
-                Text(directory.label(entry.teamNumber)).font(.headline)
+            HStack {
+                NavigationLink {
+                    teamProfile(entry.teamNumber)
+                } label: {
+                    Text(directory.label(entry.teamNumber)).font(.headline)
+                }
+                Spacer()
+                BookmarkTeamButton(team: SavedTeam(number: entry.teamNumber,
+                    name: directory.names[entry.teamNumber] ?? "Team \(entry.teamNumber)", region: nil))
             }
             Text(allianceLabel(entry)).font(.footnote).foregroundStyle(.secondary)
             ViewThatFits(in: .horizontal) {

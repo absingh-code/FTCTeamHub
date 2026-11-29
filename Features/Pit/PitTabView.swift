@@ -6,39 +6,37 @@ struct PitTabView: View {
     @Query private var inventory: [InventoryItem]
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("Robot Operations") {
-                    NavigationLink {
-                        RobotIssuesView()
-                    } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: DS.Spacing.xs) {
-                                Text("Robot Issues")
-                                let critical = issues.filter { $0.severity == IssueSeverity.critical.rawValue }.count
-                                Text(critical > 0 ? "\(critical) critical unresolved" : "\(issues.count) unresolved")
-                                    .font(.footnote).foregroundStyle(critical > 0 ? Color.red : Color.secondary)
-                            }
-                        } icon: { Image(systemName: "wrench.and.screwdriver") }
-                    }
-                    NavigationLink {
-                        ChecklistHub()
-                    } label: { Label("Readiness Checklists", systemImage: "checklist") }
-                    NavigationLink {
-                        InventoryListView()
-                    } label: {
-                        Label("Parts Inventory", systemImage: "shippingbox")
-                            .badge(inventory.filter { $0.quantity <= $0.lowStockThreshold }.count)
-                    }
+        List {
+            Section("Robot Operations") {
+                NavigationLink {
+                    RobotIssuesView()
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: DS.Spacing.xs) {
+                            Text("Robot Issues")
+                            let critical = issues.filter { $0.severity == IssueSeverity.critical.rawValue }.count
+                            Text(critical > 0 ? "\(critical) critical unresolved" : "\(issues.count) unresolved")
+                                .font(.footnote).foregroundStyle(critical > 0 ? Color.red : Color.secondary)
+                        }
+                    } icon: { Image(systemName: "wrench.and.screwdriver") }
                 }
-                Section {
-                    Text("Issue progress and readiness runs are visible to teammates after they sync.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                NavigationLink {
+                    ChecklistHub()
+                } label: { Label("Readiness Checklists", systemImage: "checklist") }
+                NavigationLink {
+                    InventoryListView()
+                } label: {
+                    Label("Parts Inventory", systemImage: "shippingbox")
+                        .badge(inventory.filter { $0.quantity <= $0.lowStockThreshold }.count)
                 }
             }
-            .navigationTitle("Pit")
-            .listStyle(.insetGrouped)
+            Section {
+                Text("Issue progress and readiness runs are visible to teammates after they sync.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
         }
+        .navigationTitle("Pit")
+        .listStyle(.insetGrouped)
     }
 }
 

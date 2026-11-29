@@ -61,6 +61,9 @@ actor FTCScoutAPIClient {
         let eventByCode: FTCEvent?
     }
 
+    private struct TeamSearchQuery: Decodable { let teamsSearch: [FTCTeam] }
+    private struct EventSearchQuery: Decodable { let eventsSearch: [FTCEvent] }
+
     init(session: URLSession = .shared, cacheDirectory: URL? = FileManager.default.urls(
          for: .cachesDirectory, in: .userDomainMask
     ).first?.appendingPathComponent("FTCScout-v1", isDirectory: true)) {
@@ -139,6 +142,34 @@ actor FTCScoutAPIClient {
 
     func team(number: Int) async throws -> ScoutFeed<FTCTeam> {
         try await decoded("team:\(number)", URLRequest(url: Self.restURL("teams", String(number))))
+    }
+
+    func searchTeams(_ query: String) async throws -> ScoutFeed<[FTCTeam]> {
+        let request = try graphRequest(query: """
+            query SearchTeams($text: String!) {
+              teamsSearch(searchText: $text, limit: 25) { number name city state country rookieYear website }
+            }
+            """, variables: ["text": query])
+        return try await load("team-search:\(query.lowercased())", request, refresh: false) { data in
+            let result = try JSONDecoder().decode(GraphQL<TeamSearchQuery>.self, from: data)
+            guard result.errors?.isEmpty != false, let rows = result.data?.teamsSearch else { throw ScoutAPIError.badData }
+            return rows
+        }
+    }
+
+    func searchEvents(_ query: String, season: Int) async throws -> ScoutFeed<[FTCEvent]> {
+        let request = try graphRequest(query: """
+            query SearchEvents($text: String!, $year: Int!) {
+              eventsSearch(season: $year, searchText: $text, limit: 25) {
+                season code name start end timezone location { venue city state }
+              }
+            }
+            """, variables: ["text": query, "year": season])
+        return try await load("event-search:\(season):\(query.lowercased())", request, refresh: false) { data in
+            let result = try JSONDecoder().decode(GraphQL<EventSearchQuery>.self, from: data)
+            guard result.errors?.isEmpty != false, let rows = result.data?.eventsSearch else { throw ScoutAPIError.badData }
+            return rows.filter { $0.season == season }
+        }
     }
 
     func teamEvents(number: Int, season: Int) async throws -> ScoutFeed<[FTCParticipation]> {

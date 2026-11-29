@@ -10,7 +10,7 @@ struct ScoutTabView: View {
     @Query(sort: \ScoutingRecord.timestamp, order: .reverse) private var legacy: [ScoutingRecord]
     @Query(sort: \PitObservation.created, order: .reverse) private var pitReports: [PitObservation]
     @Query private var assignments: [ScoutAssignment]
-    @State private var section = ScoutSection.matches
+    @Binding var section: ScoutSection
     @State private var search = ""
     @State private var savedOnly = false
     @State private var incompleteOnly = false

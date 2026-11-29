@@ -3,13 +3,26 @@ import UIKit
 
 enum DS {
     enum Color {
-        static let background = SwiftUI.Color(uiColor: .systemGroupedBackground)
-        static let surface = SwiftUI.Color(uiColor: .secondarySystemGroupedBackground)
-        static let raised = SwiftUI.Color(uiColor: .tertiarySystemGroupedBackground)
+        static let background = adaptive(0xF5F8FB, 0x0C131C)
+        static let surface = adaptive(0xFFFFFF, 0x162331)
+        static let raised = adaptive(0xE8EFF7, 0x203143)
+        static let stroke = adaptive(0xC9D7E6, 0x385066)
+        static let detail = adaptive(0x4C6277, 0xADBDCA)
+        static let action = adaptive(0x1C58AF, 0x63E0BC)
+        static let onAction = adaptive(0xFFFFFF, 0x0C131C)
         static let labelPrimary = SwiftUI.Color.primary
         static let labelSecondary = SwiftUI.Color.secondary
         static let labelTertiary = SwiftUI.Color.secondary
         static let accent = SwiftUI.Color("AccentColor")
+
+        private static func adaptive(_ light: UInt32, _ dark: UInt32) -> SwiftUI.Color {
+            SwiftUI.Color(uiColor: UIColor { traits in
+                let value = traits.userInterfaceStyle == .dark ? dark : light
+                return UIColor(red: CGFloat((value >> 16) & 255) / 255,
+                               green: CGFloat((value >> 8) & 255) / 255,
+                               blue: CGFloat(value & 255) / 255, alpha: 1)
+            })
+        }
     }
 
     enum Font {
@@ -40,6 +53,32 @@ enum DS {
     enum Control {
         static let minimum: CGFloat = 44
         static let teamMark: CGFloat = 48
+    }
+}
+
+struct HubSurface: ViewModifier {
+    var raised = false
+
+    func body(content: Content) -> some View {
+        content.padding(DS.Spacing.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(raised ? DS.Color.raised : DS.Color.surface, in: RoundedRectangle(cornerRadius: DS.Radius.row))
+            .overlay {
+                RoundedRectangle(cornerRadius: DS.Radius.row).strokeBorder(DS.Color.stroke, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+struct HubPrimaryAction: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .frame(maxWidth: .infinity, minHeight: DS.Control.minimum)
+            .padding(.horizontal, DS.Spacing.md)
+            .foregroundStyle(DS.Color.onAction)
+            .background(DS.Color.action.opacity(configuration.isPressed ? 0.82 : 1),
+                        in: RoundedRectangle(cornerRadius: DS.Radius.control))
     }
 }
 

@@ -49,8 +49,14 @@ struct ContentView: View {
 @MainActor
 struct MainTabView: View {
     let team: TeamAccess
+    @Environment(\.teamWorkspace) private var shared
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: Tab = .today
     @State private var competition: CompetitionWorkspace
+    @State private var scoutSection = ScoutTabView.ScoutSection.matches
+    @State private var teamsFilter = TeamsTabView.Filter.search
+    @State private var hubPath: [HubArea] = []
+    @State private var previewWatchlist = SavedTeamsStore()
 
     init(team: TeamAccess, scope: String) {
         self.team = team
@@ -58,29 +64,55 @@ struct MainTabView: View {
     }
 
     enum Tab: Hashable {
-        case today, competition, scout, work, pit
+        case today, competition, scout, teams, hub, work, pit, assignments, savedTeams
     }
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            TodayTabView(openTab: { selectedTab = $0 })
-                .tabItem { Label("Today", systemImage: "house") }
+            TodayTabView(openTab: open)
+                .tabItem { Label("Home", systemImage: "house") }
                 .tag(Tab.today)
             CompetitionTabView()
-                .tabItem { Label("Compete", systemImage: "flag.checkered") }
+                .tabItem { Label("Events", systemImage: "flag.checkered") }
                 .tag(Tab.competition)
-            ScoutTabView()
+            ScoutTabView(section: $scoutSection)
                 .tabItem { Label("Scout", systemImage: "binoculars") }
                 .tag(Tab.scout)
-            WorkTabView()
-                .tabItem { Label("Work", systemImage: "checklist") }
-                .tag(Tab.work)
-            PitTabView()
-                .tabItem { Label("Pit", systemImage: "wrench.and.screwdriver") }
-                .tag(Tab.pit)
+            TeamsTabView(filter: $teamsFilter)
+                .tabItem { Label("Teams", systemImage: "person.2") }
+                .tag(Tab.teams)
+            NavigationStack(path: $hubPath) {
+                TeamTabView()
+                    .navigationDestination(for: HubArea.self) { area in
+                        switch area {
+                        case .work: WorkTabView()
+                        case .pit: PitTabView()
+                        }
+                    }
+            }
+            .tabItem { Label("Hub", systemImage: "square.grid.2x2") }
+            .tag(Tab.hub)
         }
         .environment(competition)
+        .environment(\.savedTeams, shared?.watchlist ?? previewWatchlist)
         .task(id: competition.season) { await competition.loadEvents() }
         .task(id: competition.selected?.id) { await competition.loadSelected() }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await competition.refreshIfStale() }
+        }
+    }
+
+    private func open(_ tab: Tab) {
+        switch tab {
+        case .work: hubPath = [.work]; selectedTab = .hub
+        case .pit: hubPath = [.pit]; selectedTab = .hub
+        case .assignments: scoutSection = .assignments; selectedTab = .scout
+        case .savedTeams: teamsFilter = .saved; selectedTab = .teams
+        case .scout: scoutSection = .matches; selectedTab = .scout
+        default: selectedTab = tab
+        }
     }
 }
+
+enum HubArea: Hashable { case work, pit }

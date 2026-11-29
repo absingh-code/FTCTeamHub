@@ -135,6 +135,17 @@ service cloud.firestore {
         && getAfter(memberPath(team, uid)).data.active == true
         && getAfter(memberPath(team, uid)).data.joinedAt == request.time;
     }
+    match /workspaceUsers/{uid}/watchlists/{team}/teams/{number} {
+      allow read: if own(uid) && member(team);
+      allow create, update: if own(uid) && member(team)
+        && number.matches('[1-9][0-9]{0,5}')
+        && request.resource.data.keys().hasOnly(['name', 'region', 'active', 'operation', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 160
+        && (!('region' in request.resource.data) || shortText(request.resource.data.region, 0, 160))
+        && request.resource.data.active is bool && uuid(request.resource.data.operation)
+        && request.resource.data.updatedAt == request.time;
+    }
     match /workspaces/{team} {
       allow get: if member(team);
       match /members/{uid} {

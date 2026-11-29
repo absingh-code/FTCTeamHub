@@ -13,7 +13,8 @@ final class WorkspaceSmokeTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Appearance"].exists)
         capture("Settings-light", from: app)
-        app.tabBars.buttons["Work"].tap()
+        app.tabBars.buttons["Hub"].tap()
+        app.staticTexts["Work"].tap()
         XCTAssertTrue(app.staticTexts["Pack the spare controller"].waitForExistence(timeout: 10))
         capture("Tasks-light", from: app)
     }
@@ -55,9 +56,10 @@ final class WorkspaceSmokeTests: XCTestCase {
         titleField.tap()
         titleField.typeText(title)
         app.navigationBars.buttons["Save"].tap()
-        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 8))
 
-        app.tabBars.buttons["Pit"].tap()
+        app.tabBars.buttons["Hub"].tap()
+        app.staticTexts["Pit"].tap()
         app.staticTexts["Robot Issues"].tap()
         let saved = app.staticTexts[title]
         XCTAssertTrue(saved.waitForExistence(timeout: 8))
@@ -80,7 +82,8 @@ final class WorkspaceSmokeTests: XCTestCase {
     @MainActor
     func testCompleteReadinessRun() {
         let app = launchWorkspace(appearance: "Dark")
-        app.tabBars.buttons["Pit"].tap()
+        app.tabBars.buttons["Hub"].tap()
+        app.staticTexts["Pit"].tap()
         app.staticTexts["Readiness Checklists"].tap()
         XCTAssertTrue(app.navigationBars["Readiness"].waitForExistence(timeout: 8))
         app.buttons["Pre-match"].tap()
@@ -105,7 +108,7 @@ final class WorkspaceSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing-workspace", "-appearance", appearance]
         app.launch()
-        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
         return app
     }
 
