@@ -13,10 +13,11 @@ final class CompetitionWorkspace {
     let teamNumber: Int
     private let selectionScope: String
     private let packetFolder: URL?
-    static let seasons = Array((2019...2026).reversed())
+    var seasons: [Int] { Array((2019...max(2026, max(season, Calendar.current.component(.year, from: .now)))).reversed()) }
     var season = 2026 {
         didSet {
             if oldValue != season {
+                UserDefaults.standard.set(season, forKey: "season-" + selectionScope)
                 events = nil
                 selected = nil
                 eventError = nil
@@ -39,6 +40,8 @@ final class CompetitionWorkspace {
         self.teamNumber = teamNumber
         selectionScope = scope
         self.packetFolder = packetFolder
+        let retained = UserDefaults.standard.integer(forKey: "season-" + scope)
+        if (2019...2100).contains(retained) { season = retained }
         if let data = UserDefaults.standard.data(forKey: "followed-events-" + scope) {
             followed = (try? JSONDecoder().decode([FTCEvent].self, from: data)) ?? []
         }

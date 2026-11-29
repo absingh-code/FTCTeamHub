@@ -25,7 +25,7 @@ struct CompetitionTabView: View {
                         Label("Offline", systemImage: "wifi.slash").font(.footnote).foregroundStyle(.secondary)
                     }
                     Picker("Season", selection: $workspace.season) {
-                        ForEach(CompetitionWorkspace.seasons, id: \.self) { year in
+                        ForEach(workspace.seasons, id: \.self) { year in
                             Text(year == 2026 ? "2026–27 · BIOBUZZ" : "\(String(year))–\(String(year + 1))").tag(year)
                         }
                     }

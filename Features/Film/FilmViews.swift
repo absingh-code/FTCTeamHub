@@ -15,22 +15,7 @@ struct FilmLibraryView: View {
     @State private var importTask: Task<Void, Never>?
 
     var body: some View {
-        List {
-            Section {
-                LabeledContent("On this device", value: ByteCountFormatter.string(fromByteCount: Int64(library.usedBytes), countStyle: .file))
-                if let contextLabel { Text(contextLabel).foregroundStyle(.secondary) }
-                if library.importing { ProgressView("Saving video on this device") }
-                FormSaveError(message: error ?? library.loadingError)
-            }
-            Section {
-                if matches.isEmpty {
-                    ContentUnavailableView(search.isEmpty ? "No clips saved" : "No matching clips", systemImage: "film")
-                }
-                ForEach(matches) { clip in
-                    clipRow(clip)
-                }
-            }
-        }
+        filmList
         .navigationTitle("Match Film")
         .searchable(text: $search, prompt: "Search clips and notes")
         .toolbar {
@@ -44,25 +29,55 @@ struct FilmLibraryView: View {
         } message: {
             Text("Choose footage you’re allowed to record and review. The video and markers stay in this account’s workspace on this device. Each clip can be up to 250 MB.")
         }
-        .fileImporter(isPresented: $chooseFile, allowedContentTypes: [.movie]) { result in
-            error = nil
-            importTask = Task {
-                do { try await library.importClip(from: result.get(), matchKey: matchKey, contextLabel: contextLabel) }
-                catch is CancellationError { return }
-                catch let issue as WorkspaceError { error = issue.localizedDescription }
-                catch { error = "Couldn’t open or save this video. Check its format and available storage." }
-            }
-        }
-        .confirmationDialog("Remove this clip?", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
-                            titleVisibility: .visible, presenting: deletion) { clip in
-            Button("Remove from Device", role: .destructive) {
-                do { try library.remove(clip) }
-                catch { error = "Couldn’t remove the local video. Try again." }
-            }
-        } message: { _ in
+        .fileImporter(isPresented: $chooseFile, allowedContentTypes: [.movie], onCompletion: importSelection)
+        .confirmationDialog("Remove this clip?", isPresented: confirmingRemoval, titleVisibility: .visible) {
+            Button("Remove from Device", role: .destructive, action: removeSelection)
+        } message: {
             Text("Removes the imported copy and its markers from the library.")
         }
         .onDisappear { importTask?.cancel() }
+    }
+
+    private var filmList: some View {
+        List {
+            storageSummary
+            if matches.isEmpty {
+                ContentUnavailableView(search.isEmpty ? "No clips saved" : "No matching clips", systemImage: "film")
+            }
+            ForEach(matches) { clip in clipRow(clip) }
+        }
+    }
+
+    private var storageSummary: some View {
+        Section {
+            let size = ByteCountFormatter.string(fromByteCount: Int64(library.usedBytes), countStyle: .file)
+            LabeledContent("On this device", value: size)
+            if let contextLabel { Text(contextLabel).foregroundStyle(.secondary) }
+            if library.importing { ProgressView("Saving video on this device") }
+            FormSaveError(message: error ?? library.loadingError)
+        }
+    }
+
+    private var confirmingRemoval: Binding<Bool> {
+        Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } })
+    }
+
+    private func importSelection(_ result: Result<URL, Error>) {
+        error = nil
+        importTask = Task {
+            do {
+                let url = try result.get()
+                try await library.importClip(from: url, matchKey: matchKey, contextLabel: contextLabel)
+            } catch is CancellationError { return }
+            catch let issue as WorkspaceError { error = issue.localizedDescription }
+            catch { error = "Couldn’t open or save this video. Check its format and available storage." }
+        }
+    }
+
+    private func removeSelection() {
+        guard let deletion else { return }
+        do { try library.remove(deletion) }
+        catch { error = "Couldn’t remove the local video. Try again." }
     }
 
     private func clipRow(_ clip: FilmClip) -> some View {

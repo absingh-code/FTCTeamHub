@@ -36,8 +36,9 @@ struct TodayTabView: View {
                 .listRowInsets(EdgeInsets(top: 5, leading: DS.Spacing.xl, bottom: 5, trailing: DS.Spacing.xl))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
-                if let announcement = shared?.announcements.first {
-                    Section("Team Announcement") { AnnouncementRow(announcement: announcement) }
+                if let shared, let announcement = shared.announcements.first(where: { $0.eventID != nil && $0.eventID == competition.selected?.id })
+                    ?? shared.announcements.first(where: { $0.eventID == nil }) {
+                    Section("Team Announcement") { AnnouncementRow(announcement: announcement, workspace: shared) }
                 }
                 if !critical.isEmpty {
                     Section("Critical Robot Issues") {

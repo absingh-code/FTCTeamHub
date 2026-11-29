@@ -99,6 +99,11 @@ struct MainTabView: View {
         .environment(\.savedTeams, shared?.watchlist ?? previewWatchlist)
         .task(id: competition.season) { await competition.loadEvents() }
         .task(id: competition.selected?.id) { await competition.loadSelected() }
+        .onChange(of: shared?.activeSeason, initial: true) { previous, current in
+            if let current, competition.season == (previous ?? 2026) || (previous == current && competition.season == 2026) {
+                competition.season = current
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task { await competition.refreshIfStale() }

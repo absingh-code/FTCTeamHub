@@ -18,6 +18,8 @@ struct WorkspaceMessage: Identifiable, Equatable {
     let link: String?
     let date: Date
     var delivery: Delivery = .sent
+    var eventID: String?
+    var requiresAcknowledgement = false
 
     enum Delivery: Equatable { case sending, sent, failed }
 }
@@ -40,6 +42,8 @@ struct PendingWorkspaceWrite: Identifiable, Codable {
     let link: String?
     let announcement: Bool
     var failure: String?
+    var eventID: String?
+    var requiresAcknowledgement: Bool?
 
     var collection: String { record != nil ? "records" : announcement ? "announcements" : "messages" }
     var documentID: String { record?.id ?? id }
@@ -64,6 +68,7 @@ final class SharedWorkspace {
     private(set) var chatError: String?
     private(set) var online = false
     private(set) var recordsReady = false
+    private(set) var activeSeason: Int?
     private(set) var historyAvailable = false
     private(set) var loadingHistory = false
     private(set) var messagesReady = false
@@ -182,7 +187,8 @@ final class SharedWorkspace {
         return synchronized[id]?.deleted == false ? "Shared with team" : "Checking sync"
     }
 
-    func enqueueMessage(_ input: String, announcement: Bool = false, link: String? = nil) throws {
+    func enqueueMessage(_ input: String, announcement: Bool = false, link: String? = nil,
+                        eventID: String? = nil, requiresAcknowledgement: Bool = false) throws {
         let text = input.trimmed
         guard running, team.canEdit, !announcement || team.canCoordinate else {
             throw WorkspaceError.message("Your role can’t post here.")
@@ -192,7 +198,8 @@ final class SharedWorkspace {
             throw WorkspaceError.message("Enter a message up to 4,000 characters and a valid HTTPS link.")
         }
         let item = PendingWorkspaceWrite(id: UUID().uuidString, created: .now, record: nil,
-                                         prior: nil, deleted: false, text: text, link: link, announcement: announcement)
+                                         prior: nil, deleted: false, text: text, link: link, announcement: announcement,
+                                         eventID: eventID, requiresAcknowledgement: requiresAcknowledgement ? true : nil)
         try replaceQueue(pending + [item])
         flush()
     }
@@ -321,6 +328,12 @@ final class SharedWorkspace {
 
     private func start() {
         watchlist.connect()
+        listeners.append(tenant.collection("settings").document("season").addSnapshotListener { [weak self] snapshot, _ in
+            Task { @MainActor in
+                guard let self, self.running, let snapshot, !snapshot.metadata.isFromCache, !snapshot.metadata.hasPendingWrites else { return }
+                self.activeSeason = snapshot.get("active") as? Int ?? 2026
+            }
+        })
         listeners.append(tenant.collection("records").addSnapshotListener(includeMetadataChanges: true) { [weak self] snap, error in
             Task { @MainActor in self?.receiveRecords(snap, error) }
         })
@@ -418,8 +431,9 @@ final class SharedWorkspace {
     private static func message(_ doc: QueryDocumentSnapshot) -> WorkspaceMessage? {
         guard let sender = doc.get("sender") as? String, let text = doc.get("text") as? String,
               let date = doc.get("createdAt") as? Timestamp else { return nil }
-        return WorkspaceMessage(id: doc.documentID, sender: sender, text: text,
-                                link: doc.get("link") as? String, date: date.dateValue())
+        return WorkspaceMessage(id: doc.documentID, sender: sender, text: text, link: doc.get("link") as? String,
+                                date: date.dateValue(), eventID: doc.get("eventID") as? String,
+                                requiresAcknowledgement: doc.get("requiresAcknowledgement") as? Bool == true)
     }
 
     private func replaceQueue(_ queue: [PendingWorkspaceWrite]) throws {
@@ -499,6 +513,8 @@ final class SharedWorkspace {
         } else if !existing.exists, let text = write.text {
             var data: [String: Any] = ["sender": uid, "text": text, "createdAt": FieldValue.serverTimestamp()]
             if let link = write.link { data["link"] = link }
+            if write.announcement, let eventID = write.eventID { data["eventID"] = eventID }
+            if write.announcement, write.requiresAcknowledgement == true { data["requiresAcknowledgement"] = true }
             try await doc.setData(data)
         }
     }

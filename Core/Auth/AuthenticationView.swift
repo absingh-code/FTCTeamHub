@@ -170,6 +170,7 @@ struct VerifyEmailView: View {
             .frame(maxWidth: .infinity)
         }
         .background(DS.Color.background)
+        .task { check(showResult: false) }
         .onChange(of: scenePhase) { _, phase in if phase == .active { check(showResult: false) } }
     }
 

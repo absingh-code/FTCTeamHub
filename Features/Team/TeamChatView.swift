@@ -6,11 +6,16 @@ struct TeamChatView: View {
     @State private var draft = ""
     @State private var failure: String?
     @State private var composerReady = false
+    @State private var muted: Set<String> = []
+    @State private var showingMuted = false
+    @State private var reporting: WorkspaceMessage?
+    @State private var submitted = false
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: DS.Spacing.md) {
+                    if !workspace.team.canEdit { FormSaveError(message: failure) }
                     if let error = workspace.chatError {
                         DataNotice(title: "Conversation unavailable", detail: error,
                                    icon: "bubble.left", retry: {
@@ -32,7 +37,7 @@ struct TeamChatView: View {
                             ProgressView("Loading conversation").padding()
                         }
                     }
-                    ForEach(workspace.messages) { message in
+                    ForEach(workspace.messages.filter { !muted.contains($0.sender) }) { message in
                         messageRow(message)
                     }
                     Color.clear.frame(height: 1).id("latest")
@@ -52,9 +57,18 @@ struct TeamChatView: View {
         }
         .navigationTitle("Team Chat")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            Menu("Conversation Options", systemImage: "ellipsis.circle") {
+                Button("Muted Teammates") { showingMuted = true }
+                if workspace.team.canCoordinate {
+                    NavigationLink("Review Message Reports") { MessageReportsView(workspace: workspace) }
+                }
+            }
+        }
         .task {
             draft = workspace.loadChatDraft()
             composerReady = true
+            muted = workspace.loadMutedSenders()
             workspace.openChat()
         }
         .onDisappear { workspace.closeChat() }
@@ -63,6 +77,32 @@ struct TeamChatView: View {
             do { try workspace.saveChatDraft(value) }
             catch { failure = "Couldn’t keep a copy of the draft on this device." }
         }
+        .sheet(isPresented: $showingMuted) {
+            NavigationStack {
+                List {
+                    if muted.isEmpty { Text("No muted teammates").foregroundStyle(.secondary) }
+                    ForEach(muted.sorted(), id: \.self) { uid in
+                        Button("Unmute \(workspace.members.first { $0.id == uid }?.name ?? "unavailable member")") {
+                            updateMute(uid, active: false)
+                        }
+                    }
+                }
+                .navigationTitle("Muted Teammates")
+                .toolbar { Button("Done") { showingMuted = false } }
+            }
+        }
+        .confirmationDialog("Report this message to team leads?", isPresented: Binding(
+            get: { reporting != nil }, set: { if !$0 { reporting = nil } }), presenting: reporting) { message in
+                ForEach(MessageReportReason.allCases) { reason in
+                    Button(reason.rawValue) {
+                        Task {
+                            do { try await workspace.report(message, reason: reason); submitted = true }
+                            catch { failure = "Couldn’t send the report. Connect and try again." }
+                        }
+                    }
+                }
+        }
+        .alert("Report sent to team leads", isPresented: $submitted) { Button("OK", role: .cancel) {} }
     }
 
     private func messageRow(_ message: WorkspaceMessage) -> some View {
@@ -73,6 +113,19 @@ struct TeamChatView: View {
             do { try workspace.retry(write); failure = nil }
             catch { failure = "Couldn’t retry the message." }
         })
+        .contextMenu {
+            if !mine, message.delivery == .sent {
+                Button("Report Message", systemImage: "flag") { reporting = message }
+                Button("Mute Teammate", systemImage: "speaker.slash") { updateMute(message.sender, active: true) }
+            }
+        }
+    }
+
+    private func updateMute(_ uid: String, active: Bool) {
+        var next = muted
+        if active { next.insert(uid) } else { next.remove(uid) }
+        do { try workspace.saveMutedSenders(next); muted = next }
+        catch { failure = "Couldn’t save your mute settings." }
     }
 
     private var composer: some View {
@@ -150,7 +203,7 @@ struct AnnouncementList: View {
                 ContentUnavailableView("No announcements", systemImage: "megaphone")
             }
             ForEach(workspace.announcements) { announcement in
-                AnnouncementRow(announcement: announcement)
+                AnnouncementRow(announcement: announcement, workspace: workspace)
             }
         }
         .navigationTitle("Announcements")
@@ -165,27 +218,59 @@ struct AnnouncementList: View {
 
 struct AnnouncementRow: View {
     let announcement: WorkspaceMessage
+    var workspace: SharedWorkspace?
+    @State private var acknowledged = false
+    @State private var working = false
+    @State private var acknowledgementError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.sm) {
             Text(announcement.text)
+            if announcement.eventID != nil { Label("Pinned to event", systemImage: "pin.fill").font(.footnote) }
+            if let name = workspace?.members.first(where: { $0.id == announcement.sender })?.name {
+                Text(name).font(.footnote.weight(.semibold))
+            }
             Text(announcement.date, format: .dateTime.month(.abbreviated).day().hour().minute())
                 .font(.footnote).foregroundStyle(.secondary)
             if let value = announcement.link, let url = URL(string: value), url.scheme == "https" {
                 Link(destination: url) { Label(url.host ?? "Open Resource", systemImage: "arrow.up.right") }
                     .buttonStyle(.borderless)
             }
+            if announcement.requiresAcknowledgement, let workspace {
+                if acknowledged { Label("Acknowledged", systemImage: "checkmark.circle").font(.footnote) }
+                else {
+                    Button("Acknowledge", systemImage: "checkmark.circle") {
+                        working = true
+                        Task {
+                            defer { working = false }
+                            do { try await workspace.acknowledge(announcement); acknowledged = true; acknowledgementError = nil }
+                            catch { acknowledgementError = "Connect to save your acknowledgement." }
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(working)
+                }
+                FormSaveError(message: acknowledgementError)
+            }
         }
         .padding(.vertical, DS.Spacing.xs)
+        .task(id: workspace?.online) {
+            if let workspace, announcement.requiresAcknowledgement, workspace.online {
+                acknowledged = (try? await workspace.didAcknowledge(announcement)) == true
+            }
+        }
     }
 }
 
 private struct AnnouncementForm: View {
     let workspace: SharedWorkspace
     @Environment(\.dismiss) private var dismiss
+    @Environment(CompetitionWorkspace.self) private var competition
     @State private var text = ""
     @State private var link = ""
     @State private var error: String?
+    @State private var pinToEvent = false
+    @State private var requireAcknowledgement = false
 
     var body: some View {
         NavigationStack {
@@ -193,6 +278,8 @@ private struct AnnouncementForm: View {
                 TextField("Announcement", text: $text, axis: .vertical).lineLimit(4...10)
                 TextField("Resource link (optional)", text: $link)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                if let event = competition.selected { Toggle("Pin to \(event.name)", isOn: $pinToEvent) }
+                Toggle("Ask members to acknowledge", isOn: $requireAcknowledgement)
                 FormSaveError(message: error)
             }
             .navigationTitle("New Announcement")
@@ -201,7 +288,8 @@ private struct AnnouncementForm: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Post") {
                         do {
-                            try workspace.enqueueMessage(text, announcement: true, link: link.trimmed.isEmpty ? nil : link.trimmed)
+                            try workspace.enqueueMessage(text, announcement: true, link: link.trimmed.isEmpty ? nil : link.trimmed,
+                                eventID: pinToEvent ? competition.selected?.id : nil, requiresAcknowledgement: requireAcknowledgement)
                             dismiss()
                         } catch let issue as WorkspaceError { error = issue.localizedDescription }
                         catch { self.error = "Couldn’t save the announcement for sending." }

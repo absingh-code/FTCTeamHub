@@ -64,7 +64,23 @@ actor FTCScoutAPIClient {
         let eventByCode: FTCEvent?
     }
 
-    private struct TeamSearchQuery: Decodable { let teamsSearch: [FTCTeam] }
+    private struct TeamSearchQuery: Decodable {
+        struct Team: Decodable {
+            struct Location: Decodable { let city: String?; let state: String?; let country: String? }
+            let number: Int
+            let name: String
+            let rookieYear: Int?
+            let website: String?
+            let location: Location?
+
+            var normalized: FTCTeam {
+                FTCTeam(number: number, name: name, city: location?.city, state: location?.state,
+                        country: location?.country, rookieYear: rookieYear, website: website)
+            }
+        }
+
+        let teamsSearch: [Team]
+    }
     private struct EventSearchQuery: Decodable { let eventsSearch: [FTCEvent] }
 
     init(session: URLSession = .shared, cacheDirectory: URL? = FileManager.default.urls(
@@ -150,13 +166,13 @@ actor FTCScoutAPIClient {
     func searchTeams(_ query: String) async throws -> ScoutFeed<[FTCTeam]> {
         let request = try graphRequest(query: """
             query SearchTeams($text: String!) {
-              teamsSearch(searchText: $text, limit: 25) { number name city state country rookieYear website }
+              teamsSearch(searchText: $text, limit: 25) { number name rookieYear website location { city state country } }
             }
             """, variables: ["text": query])
         return try await load("team-search:\(query.lowercased())", request, refresh: false) { data in
             let result = try JSONDecoder().decode(GraphQL<TeamSearchQuery>.self, from: data)
             guard result.errors?.isEmpty != false, let rows = result.data?.teamsSearch else { throw ScoutAPIError.badData }
-            return rows
+            return rows.prefix(25).map(\.normalized)
         }
     }
 
@@ -171,7 +187,13 @@ actor FTCScoutAPIClient {
         return try await load("event-search:\(season):\(query.lowercased())", request, refresh: false) { data in
             let result = try JSONDecoder().decode(GraphQL<EventSearchQuery>.self, from: data)
             guard result.errors?.isEmpty != false, let rows = result.data?.eventsSearch else { throw ScoutAPIError.badData }
-            return rows.filter { $0.season == season }
+            let terms = query.split(whereSeparator: \.isWhitespace)
+            let matches = rows.filter { event in
+                guard event.season == season else { return false }
+                let description = [event.name, event.code, event.venueLabel ?? ""].joined(separator: " ")
+                return terms.allSatisfy { description.localizedCaseInsensitiveContains(String($0)) }
+            }
+            return Array(matches.prefix(25))
         }
     }
 

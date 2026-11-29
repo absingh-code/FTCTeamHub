@@ -267,6 +267,38 @@ test('practice trials preserve authorship and shortlist writes protect the prece
   assert.deepEqual((await getDoc(list)).data().data.previous, listFields.teams);
 });
 
+test('event acknowledgements, moderation and season changes enforce scoped writes', async () => {
+  const notice = id();
+  const noticeRef = doc(leader, announcementPath(notice));
+  await setDoc(noticeRef, { text: 'Move to field 2', sender: 'mentor', createdAt: serverTimestamp(),
+    eventID: '2026:TEST', requiresAcknowledgement: true });
+  const ackPath = `${announcementPath(notice)}/acknowledgements/viewer`;
+  await setDoc(doc(viewer, ackPath), { createdAt: serverTimestamp() });
+  await assertFails(getDoc(doc(outsider, ackPath)));
+  assert.equal((await getDoc(doc(leader, ackPath))).exists(), true);
+
+  const message = id();
+  await setDoc(doc(leader, messagePath(message)), { text: 'Synthetic review fixture', sender: 'mentor', createdAt: serverTimestamp() });
+  const path = `workspaces/${team}/messageReports/${message}:viewer`;
+  await setDoc(doc(viewer, path), { messageID: message, reporter: 'viewer', reason: 'Other concern', status: 'open',
+    createdAt: serverTimestamp() });
+  await assertFails(getDoc(doc(outsider, path)));
+  await assertFails(updateDoc(doc(viewer, path), { status: 'reviewed' }));
+  await updateDoc(doc(leader, path), { status: 'reviewed', reviewedBy: 'mentor', reviewedAt: serverTimestamp(),
+    reviewNote: 'Checked the synthetic fixture.' });
+  assert.equal((await getDoc(doc(leader, path))).data().status, 'reviewed');
+
+  const pathSettings = `workspaces/${team}/settings/season`;
+  const season = { active: 2027, previous: 2026, actor: 'mentor', updatedAt: serverTimestamp() };
+  await assertFails(setDoc(doc(leader, pathSettings), season));
+  const rollover = writeBatch(leader);
+  rollover.set(doc(leader, pathSettings), season);
+  rollover.set(doc(leader, `workspaces/${team}/seasonHistory/2027`), season);
+  await rollover.commit();
+  assert.equal((await getDoc(doc(viewer, pathSettings))).data().active, 2027);
+  await assertFails(getDoc(doc(viewer, `workspaces/${team}/seasonHistory/2027`)));
+});
+
 test('inventory changes require an atomic, attributed quantity history', async () => {
   const key = id();
   const ref = doc(leader, 'workspaces', team, 'records', 'inventory:' + key);

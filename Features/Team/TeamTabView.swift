@@ -32,6 +32,11 @@ struct TeamTabView: View {
                     NavigationLink { AnnouncementList(workspace: workspace) } label: {
                         Label("Announcements", systemImage: "megaphone")
                     }
+                    if workspace.team.canCoordinate {
+                        NavigationLink { MessageReportsView(workspace: workspace) } label: {
+                            Label("Message Reports", systemImage: "flag")
+                        }
+                    }
                 }
                 Section("Membership") {
                     NavigationLink { RosterView(workspace: workspace) } label: {
@@ -39,6 +44,7 @@ struct TeamTabView: View {
                     }
                     if workspace.team.canCoordinate {
                         Button("Invite a Teammate", systemImage: "person.badge.plus") { showingInvite = true }
+                        NavigationLink { TeamPortabilityView(workspace: workspace) } label: { Label("Team Handoff", systemImage: "calendar.badge.clock") }
                     }
                     Button("Switch or Join a Team", systemImage: "arrow.left.arrow.right", action: auth.switchTeam)
                 }
