@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AuthenticationView: View {
     @Environment(AuthenticationViewModel.self) private var auth
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var email = ""
     @State private var showingEmail = false
 
@@ -12,16 +13,21 @@ struct AuthenticationView: View {
                 TeamIdentity(name: "Wild Circuits", number: 36611)
                 VStack(alignment: .leading, spacing: DS.Spacing.sm) {
                     Text("Team Hub").font(DS.Font.display).accessibilityAddTraits(.isHeader)
-                    Text("Coordinate matches, share scouting and keep the robot ready.")
+                    Text("Scout matches and coordinate with your team.")
                         .font(.body).foregroundStyle(DS.Color.detail)
                 }
                 if auth.isEmailConfigured || auth.isGoogleConfigured {
                     VStack(alignment: .leading, spacing: DS.Spacing.lg) {
                         if auth.isEmailConfigured {
                             Button { showingEmail = true } label: {
-                                Label("Continue with Email", systemImage: "envelope")
+                                if textSize.isAccessibilitySize {
+                                    Text("Email Sign-In").fixedSize(horizontal: false, vertical: true)
+                                } else {
+                                    Label("Continue with Email", systemImage: "envelope")
+                                }
                             }
                             .buttonStyle(HubPrimaryAction())
+                            .accessibilityLabel("Continue with Email")
                             .disabled(auth.isSigningIn)
                         }
                         if auth.isGoogleConfigured {
@@ -43,7 +49,7 @@ struct AuthenticationView: View {
             }
             .frame(maxWidth: 400, alignment: .leading)
             .padding(DS.Spacing.xxl)
-            .padding(.top, DS.Spacing.xxxl)
+            .padding(.top, textSize.isAccessibilitySize ? DS.Spacing.sm : DS.Spacing.xxxl)
             .frame(maxWidth: .infinity)
         }
         .background(DS.Color.background)
