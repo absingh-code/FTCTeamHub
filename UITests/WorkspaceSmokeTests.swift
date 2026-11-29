@@ -75,7 +75,7 @@ final class WorkspaceSmokeTests: XCTestCase {
     func testReportAndResolveRobotIssue() {
         let app = launchWorkspace(appearance: "Dark")
         let quickIssue = app.buttons["Report a Robot Issue"]
-        if !quickIssue.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !quickIssue.isHittable { app.swipeUp() }
         quickIssue.tap()
         XCTAssertTrue(app.navigationBars["New Robot Issue"].waitForExistence(timeout: 8))
         let title = "Check connector " + String(UUID().uuidString.prefix(4))

@@ -3,6 +3,7 @@ import SwiftUI
 struct CompetitionTabView: View {
     @Environment(CompetitionWorkspace.self) private var workspace
     @Environment(\.savedTeams) private var saved
+    @Environment(\.teamWorkspace) private var shared
     @State private var section = SectionKind.schedule
     @State private var search = ""
     @State private var oursOnly = false
@@ -72,6 +73,14 @@ struct CompetitionTabView: View {
                                 Label("Official FIRST Event", systemImage: "arrow.up.right.square")
                             }
                         }
+                    }
+                    if shared != nil, section == .schedule {
+                        NavigationLink {
+                            List {
+                                OfflineEventPacketSection(event: event, directory: workspace.detail?.directory ?? TeamDirectory(names: [:]))
+                            }
+                            .navigationTitle("Event Packet")
+                        } label: { Label("Offline Event Packet", systemImage: "arrow.down.circle") }
                     }
 
                     if let detail = workspace.detail {

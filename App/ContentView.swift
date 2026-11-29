@@ -106,6 +106,7 @@ struct MainTabView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
+            shared?.resumePendingWrites()
             Task { await competition.refreshIfStale() }
         }
     }

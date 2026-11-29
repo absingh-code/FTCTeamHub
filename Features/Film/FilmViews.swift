@@ -70,14 +70,14 @@ struct FilmLibraryView: View {
                 try await library.importClip(from: url, matchKey: matchKey, contextLabel: contextLabel)
             } catch is CancellationError { return }
             catch let issue as WorkspaceError { error = issue.localizedDescription }
-            catch { error = "Couldn’t open or save this video. Check its format and available storage." }
+            catch { self.error = "Couldn’t open or save this video. Check its format and available storage." }
         }
     }
 
     private func removeSelection() {
         guard let deletion else { return }
         do { try library.remove(deletion) }
-        catch { error = "Couldn’t remove the local video. Try again." }
+        catch { self.error = "Couldn’t remove the local video. Try again." }
     }
 
     private func clipRow(_ clip: FilmClip) -> some View {

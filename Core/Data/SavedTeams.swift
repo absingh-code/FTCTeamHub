@@ -139,6 +139,8 @@ final class SavedTeamsStore {
         listener = nil
     }
 
+    func resumePendingWrites() { flush() }
+
     private func persist(_ value: Snapshot) -> Bool {
         do {
             if let url {

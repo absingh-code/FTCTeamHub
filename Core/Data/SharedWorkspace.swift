@@ -321,6 +321,12 @@ final class SharedWorkspace {
         start()
     }
 
+    func resumePendingWrites() {
+        guard running else { return }
+        watchlist.resumePendingWrites()
+        flush()
+    }
+
     private var messageQuery: FirebaseFirestore.Query {
         tenant.collection("messages").order(by: "createdAt", descending: true)
             .order(by: FieldPath.documentID(), descending: true)
@@ -447,6 +453,7 @@ final class SharedWorkspace {
         flushing = true
         Task {
             defer { flushing = false }
+            var transientFailures = 0
             while running, online {
                 let blocked = Set(pending.filter { $0.failure != nil }.map { $0.collection + "/" + $0.documentID })
                 guard let write = pending.first(where: {
@@ -456,10 +463,17 @@ final class SharedWorkspace {
                     try await send(write)
                     guard running else { return }
                     try replaceQueue(pending.filter { $0.id != write.id })
+                    transientFailures = 0
                 } catch {
                     guard running else { return }
-                    let code = (error as NSError).code
-                    if code == 4 || code == 14 { return }
+                    let failure = error as NSError
+                    if failure.domain == "FIRFirestoreErrorDomain", [4, 14].contains(failure.code) {
+                        guard transientFailures < 3 else { return }
+                        try? await Task.sleep(for: .seconds(1 << transientFailures))
+                        transientFailures += 1
+                        continue
+                    }
+                    transientFailures = 0
                     var next = pending
                     guard let index = next.firstIndex(where: { $0.id == write.id }) else { continue }
                     next[index].failure = (error as? WorkspaceError)?.localizedDescription

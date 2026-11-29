@@ -7,6 +7,7 @@ import { applyActionCode, connectAuthEmulator, createUserWithEmailAndPassword, G
   getAuth, sendEmailVerification, signInWithCredential } from 'firebase/auth';
 import { collection, connectFirestoreEmulator, disableNetwork, doc, enableNetwork, getDoc, getDocs, getFirestore, onSnapshot,
   query, orderBy, limit, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { restoreWorkspace } from './restore-workspace.mjs';
 
 const google = (email) => ({ email, name: email.split('@')[0], email_verified: true, firebase: { sign_in_provider: 'google.com' } });
 const id = () => randomUUID().toUpperCase();
@@ -196,6 +197,26 @@ test('email verification gates workspace access and personal watchlists stay acc
   await result.user.reload();
   assert.equal((await result.user.getIdTokenResult(true)).claims.email_verified, true);
   assert.equal((await getDoc(doc(db, 'workspaces', team))).exists(), true);
+  const phoneNumber = '+12025550123';
+  const codeRequest = await fetch(`http://${host}/identitytoolkit.googleapis.com/v1/accounts:sendVerificationCode?key=demo-emulator-key`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phoneNumber })
+  });
+  assert.equal(codeRequest.ok, true);
+  const { sessionInfo } = await codeRequest.json();
+  const phoneCodes = await fetch(`http://${host}/emulator/v1/projects/demo-ftcteamhub/verificationCodes`);
+  const { verificationCodes } = await phoneCodes.json();
+  const phoneAction = verificationCodes.find((item) => item.phoneNumber === phoneNumber);
+  assert.ok(phoneAction);
+  const phoneLink = await fetch(`http://${host}/identitytoolkit.googleapis.com/v1/accounts:signInWithPhoneNumber?key=demo-emulator-key`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionInfo, code: phoneAction.code, idToken: await result.user.getIdToken() })
+  });
+  assert.equal(phoneLink.ok, true);
+  assert.equal((await phoneLink.json()).localId, uid);
+  await result.user.reload();
+  assert.equal(result.user.phoneNumber, phoneNumber);
+  assert.equal((await result.user.getIdTokenResult(true)).signInProvider, 'password');
+  assert.equal((await getDoc(doc(db, 'workspaces', team))).exists(), true);
   await setDoc(doc(db, path), saved);
   assert.equal((await getDoc(doc(db, path))).data().name, saved.name);
   await assertFails(getDoc(doc(leader, path)));
@@ -297,6 +318,28 @@ test('event acknowledgements, moderation and season changes enforce scoped write
   await rollover.commit();
   assert.equal((await getDoc(doc(viewer, pathSettings))).data().active, 2027);
   await assertFails(getDoc(doc(viewer, `workspaces/${team}/seasonHistory/2027`)));
+});
+
+test('workspace restoration previews changes, preserves revisions and detects conflicts', async () => {
+  const target = 'restoration-fixture';
+  const key = id();
+  const row = { id: 'task:' + key, kind: 'task', key, revision: id(), author: 'mentor', actor: 'mentor',
+    data: { id: key, title: 'Fixture checklist', status: 'todo', priority: 'high' } };
+  const archive = { format: 'Wild Circuits Team Hub workspace', schemaVersion: 1, workspace: team,
+    teamNumber: 36611, records: [row] };
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'workspaces', target), { name: 'Restoration fixture', number: 36611 });
+    assert.equal((await restoreWorkspace(db, archive, target)).new, 1);
+    const ref = doc(db, 'workspaces', target, 'records', row.id);
+    assert.equal((await getDoc(ref)).exists(), false);
+    assert.equal((await restoreWorkspace(db, archive, target, true)).written, 1);
+    assert.equal((await getDoc(ref)).data().revision, row.revision);
+    assert.equal((await restoreWorkspace(db, archive, target, true)).alreadyRestored, 1);
+    const conflict = { ...archive, records: [{ ...row, revision: id() }] };
+    assert.equal((await restoreWorkspace(db, conflict, target, true)).conflicts, 1);
+    assert.equal((await getDoc(ref)).data().revision, row.revision);
+  });
 });
 
 test('inventory changes require an atomic, attributed quantity history', async () => {

@@ -25,9 +25,11 @@ extension SharedWorkspace {
         let records: [[String: Any]] = snapshot.documents.compactMap { doc in
             guard doc.get("deleted") as? Bool == false, let kind = doc.get("kind") as? String,
                   SharedRecordKind(rawValue: kind) != nil, let key = doc.get("key") as? String,
+                  let author = doc.get("author") as? String, let actor = doc.get("actor") as? String,
                   let revision = doc.get("revision") as? String, let data = doc.get("data") as? [String: Any],
                   JSONSerialization.isValidJSONObject(data) else { return nil }
-            return ["id": doc.documentID, "kind": kind, "key": key, "revision": revision, "data": data]
+            return ["id": doc.documentID, "kind": kind, "key": key, "author": author, "actor": actor,
+                    "revision": revision, "data": data]
         }
         let payload: [String: Any] = [
             "format": "Wild Circuits Team Hub workspace", "schemaVersion": 1, "workspace": team.id,
