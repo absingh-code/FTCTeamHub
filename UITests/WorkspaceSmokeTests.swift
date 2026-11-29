@@ -55,6 +55,36 @@ final class WorkspaceSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testPracticeLabCountsCompletedTrials() {
+        let app = launchWorkspace(appearance: "Dark")
+        app.tabBars.buttons["Hub"].tap()
+        app.staticTexts["Practice Lab"].tap()
+        app.buttons["New Practice Session"].tap()
+        let title = "Autonomous repeatability"
+        let objective = app.textFields["Test objective"]
+        XCTAssertTrue(objective.waitForExistence(timeout: 8))
+        objective.tap()
+        objective.typeText(title)
+        let revision = app.textFields["Robot revision"]
+        revision.tap()
+        revision.typeText("Rev B")
+        app.navigationBars.buttons["Save"].tap()
+        let session = app.staticTexts[title]
+        XCTAssertTrue(session.waitForExistence(timeout: 8))
+        session.tap()
+        for title in ["Record Success", "Record Miss", "Record Incomplete"] {
+            let attempt = app.buttons[title]
+            for _ in 0..<3 where !attempt.isHittable { app.swipeUp() }
+            XCTAssertTrue(attempt.isHittable)
+            attempt.tap()
+        }
+        let summary = app.staticTexts["1 of 2"]
+        for _ in 0..<3 where !summary.isHittable { app.swipeDown() }
+        XCTAssertTrue(summary.waitForExistence(timeout: 8))
+        capture("Practice-results-dark", from: app)
+    }
+
+    @MainActor
     func testCompetitionAndConversationLayouts() {
         let layouts = [
             ("chat", "Team Chat", "Dark"),
