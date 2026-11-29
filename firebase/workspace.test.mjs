@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { assertFails, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { initializeApp, deleteApp } from 'firebase/app';
-import { connectAuthEmulator, GoogleAuthProvider, getAuth, signInWithCredential } from 'firebase/auth';
+import { applyActionCode, connectAuthEmulator, createUserWithEmailAndPassword, GoogleAuthProvider,
+  getAuth, sendEmailVerification, signInWithCredential } from 'firebase/auth';
 import { collection, connectFirestoreEmulator, disableNetwork, doc, enableNetwork, getDoc, getDocs, getFirestore, onSnapshot,
   query, orderBy, limit, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 
@@ -164,6 +165,46 @@ test('two Auth emulator sessions receive chat and tasks live and replay an offli
   await queued;
   assert.equal((await finished).data().data.status, 'done');
   await assertFails(getDoc(doc(outsider, taskPath(key))));
+});
+
+test('email verification gates workspace access and personal watchlists stay account scoped', async (context) => {
+  const host = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+  assert.ok(host, 'Run this test with the Auth emulator');
+  const app = initializeApp({ projectId: 'demo-ftcteamhub', apiKey: 'demo-emulator-key' }, 'email-watchlist');
+  context.after(() => deleteApp(app));
+  const auth = getAuth(app);
+  connectAuthEmulator(auth, 'http://' + host, { disableWarnings: true });
+  const result = await createUserWithEmailAndPassword(auth, 'verified-scout@example.test', 'emulator-example-only');
+  const { uid, email } = result.user;
+  const db = getFirestore(app);
+  const [firestoreHost, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
+  connectFirestoreEmulator(db, firestoreHost, Number(port));
+  const path = `workspaceUsers/${uid}/watchlists/${team}/teams/36611`;
+  const saved = { name: 'Wild Circuits', active: true, operation: id(), updatedAt: serverTimestamp() };
+  await environment.withSecurityRulesDisabled(async (admin) => {
+    await setDoc(doc(admin.firestore(), memberPath(team, uid)), { name: 'Scout', active: true, role: 'viewer' });
+  });
+  await assertFails(getDoc(doc(db, 'workspaces', team)));
+  await assertFails(setDoc(doc(db, path), saved));
+  await sendEmailVerification(result.user);
+  const response = await fetch(`http://${host}/emulator/v1/projects/demo-ftcteamhub/oobCodes`);
+  assert.equal(response.ok, true);
+  const { oobCodes } = await response.json();
+  const action = oobCodes.find((item) => item.email === email && item.requestType === 'VERIFY_EMAIL');
+  assert.ok(action);
+  await applyActionCode(auth, action.oobCode);
+  await result.user.reload();
+  assert.equal((await result.user.getIdTokenResult(true)).claims.email_verified, true);
+  assert.equal((await getDoc(doc(db, 'workspaces', team))).exists(), true);
+  await setDoc(doc(db, path), saved);
+  assert.equal((await getDoc(doc(db, path))).data().name, saved.name);
+  await assertFails(getDoc(doc(leader, path)));
+  await assertFails(setDoc(doc(leader, path), saved));
+  await assertFails(setDoc(doc(db, `workspaceUsers/${uid}/watchlists/${otherTeam}/teams/36611`), saved));
+  await updateDoc(doc(db, path), { active: false, operation: id(), updatedAt: serverTimestamp() });
+  assert.equal((await getDoc(doc(db, path))).data().active, false);
+  await updateDoc(doc(leader, memberPath(team, uid)), { active: false });
+  await assertFails(getDoc(doc(db, path)));
 });
 
 test('scouting keys, votes and revocation remain enforced', async () => {

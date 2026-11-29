@@ -4,7 +4,7 @@ import FirebaseFirestore
 import GoogleSignIn
 import SwiftUI
 
-struct TeamAccess: Identifiable, Equatable {
+struct TeamAccess: Identifiable, Equatable, Codable {
     let id: String
     let name: String
     let number: Int
@@ -22,6 +22,7 @@ final class AuthenticationViewModel {
         case checking
         case signedOut
         case signingIn
+        case verifyEmail(String)
         case membership
         case signedIn(AppUser)
         case error(String)
@@ -35,6 +36,8 @@ final class AuthenticationViewModel {
     private(set) var membershipError: String?
     private(set) var checkingMembership = false
     private(set) var isGoogleConfigured = false
+    private(set) var isEmailConfigured = false
+    private(set) var verificationResendAt = Date.distantPast
     private(set) var previousGoogleID: String?
     var isSigningIn: Bool { if case .signingIn = authState { true } else { false } }
 
@@ -42,6 +45,18 @@ final class AuthenticationViewModel {
     private var authListener: AuthStateDidChangeListenerHandle?
     private var membershipListener: ListenerRegistration?
     private var generation = UUID()
+    private var restoringAccount = true
+    private var cachedMemberships = false
+
+    private struct MembershipSnapshot: Codable {
+        let checkedAt: Date
+        let teams: [TeamAccess]
+
+        var usable: Bool {
+            let age = Date.now.timeIntervalSince(checkedAt)
+            return age >= 0 && age <= 12 * 60 * 60
+        }
+    }
 
     func restore() {
         guard authListener == nil, case .checking = authState else { return }
@@ -55,20 +70,14 @@ final class AuthenticationViewModel {
         }
         if ProcessInfo.processInfo.arguments.contains("--ui-testing-login") {
             isGoogleConfigured = true
+            isEmailConfigured = true
             authState = .signedOut
             return
         }
         #endif
         guard let url = Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist"),
               let options = FirebaseOptions(contentsOfFile: url.path),
-              let clientID = options.clientID, clientID.hasSuffix(".apps.googleusercontent.com"),
-              options.bundleID == Bundle.main.bundleIdentifier,
-              let config = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]],
-              config.contains(where: {
-                  ($0["CFBundleURLSchemes"] as? [String])?.contains(
-                      clientID.split(separator: ".").reversed().joined(separator: ".")
-                  ) == true
-              }) else {
+              options.bundleID == Bundle.main.bundleIdentifier else {
             authState = .signedOut
             return
         }
@@ -79,8 +88,16 @@ final class AuthenticationViewModel {
         settings.cacheSettings = MemoryCacheSettings()
         db.settings = settings
         backend = db
-        GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
-        isGoogleConfigured = true
+        isEmailConfigured = true
+        if let clientID = options.clientID, clientID.hasSuffix(".apps.googleusercontent.com"),
+           let config = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]],
+           config.contains(where: {
+               ($0["CFBundleURLSchemes"] as? [String])?.contains(
+                   clientID.split(separator: ".").reversed().joined(separator: ".")) == true
+           }) {
+            GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
+            isGoogleConfigured = true
+        }
         authListener = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             Task { @MainActor in
                 guard let self, user?.uid == Auth.auth().currentUser?.uid else { return }
@@ -89,8 +106,71 @@ final class AuthenticationViewModel {
         }
     }
 
+    func authenticate(email: String, password: String, create: Bool) async throws {
+        guard backend != nil else { throw WorkspaceError.message("Email sign-in needs a configured build.") }
+        restoringAccount = false
+        let address = email.trimmed.lowercased()
+        guard address.contains("@"), !address.contains("/"), !password.isEmpty else {
+            throw WorkspaceError.message("Enter your email address and password.")
+        }
+        let account: FirebaseAuth.User
+        do {
+            if create {
+                account = try await Auth.auth().createUser(withEmail: address, password: password).user
+            } else {
+                account = try await Auth.auth().signIn(withEmail: address, password: password).user
+            }
+        } catch {
+            let message = create ? "Couldn’t create the account. Check that your password meets the requirements or use your existing sign-in method."
+                : "Couldn’t sign in. Check your email, password and connection, or use your existing sign-in method."
+            throw WorkspaceError.message(message)
+        }
+        if create, !account.isEmailVerified {
+            // The verification screen also offers a retry if the initial send fails.
+            try? await sendVerification()
+        }
+    }
+
+    func sendPasswordReset(email: String) async throws {
+        guard backend != nil else { throw WorkspaceError.message("Account recovery needs a configured build.") }
+        let address = email.trimmed.lowercased()
+        guard address.contains("@"), !address.contains("/") else {
+            throw WorkspaceError.message("Enter your email address.")
+        }
+        do {
+            try await Auth.auth().sendPasswordReset(withEmail: address)
+        } catch {
+            let code = (error as NSError).code
+            if code == AuthErrorCode.userNotFound.rawValue { return }
+            throw WorkspaceError.message("Couldn’t request a reset link. Check your connection and try again.")
+        }
+    }
+
+    func sendVerification() async throws {
+        guard backend != nil, let user = Auth.auth().currentUser, !user.isEmailVerified,
+              verificationResendAt <= .now else { return }
+        verificationResendAt = .now.addingTimeInterval(60)
+        do {
+            try await user.sendEmailVerification()
+        } catch {
+            if Auth.auth().currentUser?.uid == user.uid { verificationResendAt = .distantPast }
+            throw WorkspaceError.message("Couldn’t send a verification link. Check your connection and try again.")
+        }
+    }
+
+    func checkEmailVerification() async throws -> Bool {
+        guard backend != nil, case .verifyEmail = authState, let account = Auth.auth().currentUser else { return false }
+        try await account.reload()
+        guard Auth.auth().currentUser?.uid == account.uid, account.isEmailVerified else { return false }
+        _ = try await account.getIDToken(forcingRefresh: true)
+        guard Auth.auth().currentUser?.uid == account.uid else { return false }
+        await receive(account)
+        return true
+    }
+
     func signIn() async {
         guard isGoogleConfigured, backend != nil, !isSigningIn else { return }
+        restoringAccount = false
         guard let presenter = Self.presentationController() else {
             authState = .error("Open the app and try signing in again.")
             return
@@ -120,7 +200,10 @@ final class AuthenticationViewModel {
         do {
             try Auth.auth().signOut()
             GIDSignIn.sharedInstance.signOut()
+            if let id = currentUser?.id { removeMembershipSnapshot(uid: id) }
+            restoringAccount = false
             reset()
+            verificationResendAt = .distantPast
             authState = .signedOut
         } catch {
             membershipError = "Couldn’t sign out. Try again."
@@ -154,13 +237,43 @@ final class AuthenticationViewModel {
             }
             guard request == generation else { return }
             teams = result.sorted { ($0.number, $0.id) < ($1.number, $1.id) }
-            let preferred = UserDefaults.standard.string(forKey: "last-team-" + user.id)
-            if autoSelect, let choice = teams.first(where: { $0.id == preferred }) ?? (teams.count == 1 ? teams.first : nil) {
-                open(choice)
+            cachedMemberships = false
+            if let url = try? membershipURL(uid: user.id),
+               let data = try? JSONEncoder().encode(MembershipSnapshot(checkedAt: .now, teams: teams)) {
+                try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             }
+            if autoSelect { openPreferredTeam(uid: user.id) }
         } catch {
             guard request == generation else { return }
+            let failure = error as NSError
+            let networkFailure = failure.domain == NSURLErrorDomain && failure.code == NSURLErrorNotConnectedToInternet
+                || failure.domain == "FIRFirestoreErrorDomain" && [4, 14].contains(failure.code)
+            if restoringAccount, networkFailure, let url = try? membershipURL(uid: user.id),
+               let data = try? Data(contentsOf: url),
+               let cache = try? JSONDecoder().decode(MembershipSnapshot.self, from: data), cache.usable {
+                teams = cache.teams
+                cachedMemberships = true
+                if autoSelect { openPreferredTeam(uid: user.id) }
+                if workspace != nil { return }
+            }
             membershipError = "Couldn’t verify your team access. Connect to the internet and retry."
+        }
+    }
+
+    private func membershipURL(uid: String) throws -> URL {
+        let folder = try WorkspaceStore.sharedFolder(project: backend?.app.options.projectID ?? "",
+                                                     team: "membership-directory:", uid: uid)
+        return folder.appendingPathComponent("memberships.json")
+    }
+
+    private func removeMembershipSnapshot(uid: String) {
+        if let url = try? membershipURL(uid: uid) { try? FileManager.default.removeItem(at: url) }
+    }
+
+    private func openPreferredTeam(uid: String) {
+        let preferred = UserDefaults.standard.string(forKey: "last-team-" + uid)
+        if let choice = teams.first(where: { $0.id == preferred }) ?? (teams.count == 1 ? teams.first : nil) {
+            open(choice)
         }
     }
 
@@ -170,13 +283,13 @@ final class AuthenticationViewModel {
               let account = Auth.auth().currentUser, account.uid == user.id, account.isEmailVerified,
               !user.email.isEmpty, !user.email.contains("/"),
               key.range(of: "^[a-z0-9-]{4,64}$", options: .regularExpression) != nil else {
-            throw WorkspaceError.message("Enter the workspace code for your verified Google email.")
+            throw WorkspaceError.message("Enter the workspace code for your verified email.")
         }
         let tenant = db.collection("workspaces").document(key)
         let invitation = tenant.collection("invites").document(user.email)
         let invite = try await invitation.getDocument(source: .server)
         guard invite.get("active") as? Bool == true, let role = invite.get("role") as? String else {
-            throw WorkspaceError.message("There’s no active invitation for this Google email and workspace code.")
+            throw WorkspaceError.message("There’s no active invitation for this email and workspace code.")
         }
         let member = tenant.collection("members").document(user.id)
         let index = db.collection("workspaceUsers").document(user.id).collection("memberships").document(key)
@@ -196,6 +309,11 @@ final class AuthenticationViewModel {
         closeWorkspace()
         do {
             let shared = try SharedWorkspace(db: db, team: access, uid: current.id)
+            if cachedMemberships, !shared.recordsReady {
+                shared.stop()
+                membershipError = "This workspace hasn’t been saved on this device yet. Connect and try again."
+                return
+            }
             workspace = shared
             team = access
             UserDefaults.standard.set(access.id, forKey: "last-team-" + current.id)
@@ -227,9 +345,13 @@ final class AuthenticationViewModel {
             authState = .signedOut
             return
         }
-        guard account.isEmailVerified, let email = account.email else {
+        guard let email = account.email else {
             try? Auth.auth().signOut()
-            authState = .error("Use a verified Google account to join a team.")
+            authState = .error("Use an account with a verified email address to join a team.")
+            return
+        }
+        guard account.isEmailVerified else {
+            authState = .verifyEmail(email)
             return
         }
         currentUser = AppUser(id: account.uid, name: String((account.displayName ?? "Team member").prefix(120)),
@@ -240,6 +362,8 @@ final class AuthenticationViewModel {
     }
 
     private func accessChanged(_ message: String) {
+        if let uid = currentUser?.id { removeMembershipSnapshot(uid: uid) }
+        cachedMemberships = false
         closeWorkspace()
         teams = []
         authState = .membership
@@ -262,6 +386,7 @@ final class AuthenticationViewModel {
         teams = []
         membershipError = nil
         checkingMembership = false
+        cachedMemberships = false
     }
 
     private static func presentationController() -> UIViewController? {

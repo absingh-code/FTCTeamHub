@@ -74,6 +74,7 @@ final class SharedWorkspace {
     private let db: Firestore
     private let queueURL: URL
     private let composerURL: URL
+    private let snapshotURL: URL
     private var revisions: [String: String] = [:]
     private var synchronized: [String: StoredRecord] = [:]
     private var listeners: [ListenerRegistration] = []
@@ -81,7 +82,7 @@ final class SharedWorkspace {
     private var running = true
     private var flushing = false
 
-    private struct StoredRecord {
+    private struct StoredRecord: Codable {
         let record: SharedRecord
         let revision: String
         let deleted: Bool
@@ -113,6 +114,13 @@ final class SharedWorkspace {
         container.mainContext.autosaveEnabled = false
         queueURL = folder.appendingPathComponent("outbox.json")
         composerURL = folder.appendingPathComponent("chat-draft.txt")
+        snapshotURL = folder.appendingPathComponent("confirmed-records.json")
+        if let data = try? Data(contentsOf: snapshotURL),
+           let saved = try? JSONDecoder().decode([String: StoredRecord].self, from: data) {
+            synchronized = saved
+            revisions = saved.mapValues(\.revision)
+            recordsReady = true
+        }
         if FileManager.default.fileExists(atPath: queueURL.path) {
             pending = try JSONDecoder().decode([PendingWorkspaceWrite].self, from: Data(contentsOf: queueURL))
             for write in pending {
@@ -306,6 +314,7 @@ final class SharedWorkspace {
     }
 
     private func start() {
+        watchlist.connect()
         listeners.append(tenant.collection("records").addSnapshotListener(includeMetadataChanges: true) { [weak self] snap, error in
             Task { @MainActor in self?.receiveRecords(snap, error) }
         })
@@ -386,6 +395,12 @@ final class SharedWorkspace {
             synchronized = next
             revisions = next.mapValues(\.revision)
             recordsReady = true
+            do {
+                try JSONEncoder().encode(next).write(to: snapshotURL,
+                    options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            } catch {
+                syncError = "Couldn’t save team records for offline reopening."
+            }
             if unreadable { syncError = "Some team records could not be displayed by this version." }
             flush()
         } catch {

@@ -1,18 +1,18 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function google() {
+    function verifiedAccount() {
       return request.auth != null
-        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.firebase.sign_in_provider in ['google.com', 'password']
         && request.auth.token.email_verified == true
         && request.auth.token.email is string;
     }
-    function own(uid) { return google() && request.auth.uid == uid; }
+    function own(uid) { return verifiedAccount() && request.auth.uid == uid; }
     function memberPath(team, uid) {
       return /databases/$(database)/documents/workspaces/$(team)/members/$(uid);
     }
     function member(team) {
-      return google() && get(memberPath(team, request.auth.uid)).data.active == true;
+      return verifiedAccount() && get(memberPath(team, request.auth.uid)).data.active == true;
     }
     function role(team) { return get(memberPath(team, request.auth.uid)).data.role; }
     function writer(team) { return member(team) && role(team) in ['admin', 'mentor', 'member', 'scout']; }
@@ -158,12 +158,12 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']));
       }
       match /invites/{address} {
-        allow get: if google() && (address == email() || coordinator(team));
+        allow get: if verifiedAccount() && (address == email() || coordinator(team));
         allow create, update: if coordinator(team)
           && request.resource.data.keys().hasOnly(['role', 'active', 'invitedBy', 'invitedAt'])
           && request.resource.data.active == true && invitationRole(request.resource.data.role)
           && request.resource.data.invitedBy == request.auth.uid && request.resource.data.invitedAt == request.time;
-        allow update: if google() && address == email()
+        allow update: if verifiedAccount() && address == email()
           && resource.data.active == true && request.resource.data.active == false
           && request.resource.data.acceptedBy == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'acceptedBy'])

@@ -139,11 +139,11 @@ private struct InviteView: View {
             Form {
                 if invited {
                     Section("Invitation ready") {
-                        Text("Share this workspace code with \(email.trimmed). They can accept it after signing in with that Google email.")
+                        Text("Share this workspace code with \(email.trimmed). They can accept it after signing in with that verified email.")
                         ShareLink(item: workspace.team.id) { Label("Share Workspace Code", systemImage: "square.and.arrow.up") }
                     }
                 } else {
-                    TextField("Google email", text: $email)
+                    TextField("Email address", text: $email)
                         .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                     Picker("Role", selection: $role) {
                         ForEach(["member", "scout", "viewer"], id: \.self) { Text($0.capitalized).tag($0) }

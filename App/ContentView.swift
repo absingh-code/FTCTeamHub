@@ -12,6 +12,8 @@ struct ContentView: View {
                 .background(DS.Color.background)
         case .signedOut, .signingIn, .error:
             AuthenticationView()
+        case .verifyEmail(let address):
+            VerifyEmailView(address: address)
         case .membership:
             MembershipView()
         case .signedIn(let user):

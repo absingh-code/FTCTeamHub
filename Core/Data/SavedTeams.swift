@@ -83,7 +83,6 @@ final class SavedTeamsStore {
             do { snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: url)) }
             catch { self.error = "Couldn’t load saved teams on this device." }
         }
-        connect()
     }
 
     @discardableResult
