@@ -91,7 +91,7 @@ final class WorkspaceSmokeTests: XCTestCase {
             XCTAssertTrue(attempt.isHittable)
             attempt.tap()
         }
-        let summary = app.staticTexts["1 of 2"]
+        let summary = app.staticTexts["Successful trials, 1 of 2"]
         for _ in 0..<3 where !summary.isHittable { app.swipeDown() }
         XCTAssertTrue(summary.waitForExistence(timeout: 8))
         capture("Practice-results-dark", from: app)
