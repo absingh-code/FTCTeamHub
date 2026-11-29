@@ -35,6 +35,7 @@ struct AuthenticationView: View {
                                 Task { await auth.signIn() }
                             }
                             .frame(minHeight: DS.Control.minimum)
+                            .dynamicTypeSize(...DynamicTypeSize.xLarge)
                             .accessibilityIdentifier("google-sign-in")
                         }
                         if auth.isSigningIn { ProgressView("Signing in") }
