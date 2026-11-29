@@ -47,7 +47,7 @@ service cloud.firestore {
     function recordKind(kind) {
       return kind in ['task', 'note', 'idea', 'inventory', 'teamEvent', 'matchReport',
                       'pitReport', 'scoutAssignment', 'issue', 'checklistTemplate', 'checklistRun', 'matchPlan',
-                      'practiceSession', 'practiceTrial', 'shortlist'];
+                      'practiceSession', 'practiceTrial', 'shortlist', 'scrimmage', 'scrimmageRound'];
     }
     function attributed(kind) { return kind in ['note', 'idea', 'matchReport', 'pitReport', 'scoutAssignment', 'practiceTrial']; }
     function assigned(team, data) {
@@ -72,6 +72,13 @@ service cloud.firestore {
       return teams is list && teams.size() <= 10 && teams.toSet().size() == teams.size()
         && teamAt(teams, 0) && teamAt(teams, 1) && teamAt(teams, 2) && teamAt(teams, 3) && teamAt(teams, 4)
         && teamAt(teams, 5) && teamAt(teams, 6) && teamAt(teams, 7) && teamAt(teams, 8) && teamAt(teams, 9);
+    }
+    function scrimmageMember(team, data, key) {
+      return !(key in data) || (shortText(data[key], 1, 128)
+        && get(memberPath(team, data[key])).data.active == true);
+    }
+    function internalScore(data, key) {
+      return !(key in data) || (data[key] is int && data[key] >= 0 && data[key] <= 9999);
     }
     function recordFields(team, kind, key, data, author) {
       return kind == 'task' ? (uuid(key) && data.id == key && shortText(data.title, 1, 300)
@@ -131,6 +138,19 @@ service cloud.firestore {
           && data.keys().hasOnly(['eventID', 'teams', 'previous', 'updated', 'editor'])
           && data.editor == request.auth.uid && data.updated is number
           && shortlistTeams(data.teams) && shortlistTeams(data.previous))
+        : kind == 'scrimmage' ? (coordinator(team) && uuid(key) && data.id == key
+          && data.keys().hasOnly(['id', 'season', 'name', 'venue', 'starts'])
+          && data.season is int && data.season >= 2019 && data.season <= 2100
+          && shortText(data.name, 1, 160) && shortText(data.venue, 0, 200) && data.starts is number)
+        : kind == 'scrimmageRound' ? (coordinator(team) && uuid(key) && data.id == key && uuid(data.scrimmageID)
+          && data.keys().hasOnly(['id', 'scrimmageID', 'number', 'scheduled', 'red', 'blue', 'scoutID', 'driveLeadID', 'status', 'redScore', 'blueScore'])
+          && data.number is int && data.number >= 1 && data.number <= 999 && data.scheduled is number
+          && shortlistTeams(data.red) && shortlistTeams(data.blue)
+          && data.red.toSet().intersection(data.blue.toSet()).size() == 0
+          && scrimmageMember(team, data, 'scoutID') && scrimmageMember(team, data, 'driveLeadID')
+          && data.status in ['Planned', 'On deck', 'Complete'] && internalScore(data, 'redScore') && internalScore(data, 'blueScore')
+          && (data.status != 'Complete' || ('redScore' in data && 'blueScore' in data))
+          && get(recordPath(team, 'scrimmage:' + data.scrimmageID)).data.deleted == false)
         : false;
     }
     function record(team, id) {
@@ -215,6 +235,7 @@ service cloud.firestore {
           && request.resource.data.prior == resource.data.revision
           && request.resource.data.revision != resource.data.revision
           && request.resource.data.kind == resource.data.kind
+          && (resource.data.kind != 'scrimmageRound' || request.resource.data.data.scrimmageID == resource.data.data.scrimmageID)
           && (resource.data.kind != 'shortlist' || (request.resource.data.deleted == false
             && request.resource.data.data.previous == resource.data.data.teams))
           && (resource.data.kind != 'practiceSession' || (coordinator(team)

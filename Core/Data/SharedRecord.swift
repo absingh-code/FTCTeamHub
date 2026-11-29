@@ -3,7 +3,7 @@ import SwiftData
 
 enum SharedRecordKind: String, Codable {
     case task, note, idea, inventory, teamEvent, matchReport, pitReport, scoutAssignment, issue, checklistTemplate, checklistRun, matchPlan
-    case practiceSession, practiceTrial, shortlist
+    case practiceSession, practiceTrial, shortlist, scrimmage, scrimmageRound
 }
 
 struct SharedRecord: Codable {
@@ -49,6 +49,10 @@ struct SharedRecord: Codable {
             return try make(.practiceTrial, row.id.uuidString, row.author, PracticeTrialPayload(row))
         case let row as AllianceShortlist:
             return try make(.shortlist, row.eventID, nil, ShortlistPayload(row))
+        case let row as Scrimmage:
+            return try make(.scrimmage, row.id.uuidString, nil, ScrimmagePayload(row))
+        case let row as ScrimmageRound:
+            return try make(.scrimmageRound, row.id.uuidString, nil, ScrimmageRoundPayload(row))
         default: return nil
         }
     }
@@ -108,6 +112,10 @@ struct SharedRecord: Codable {
             try decoder.decode(PracticeTrialPayload.self, from: payload).apply(in: context, deleted: deleted)
         case .shortlist:
             try decoder.decode(ShortlistPayload.self, from: payload).apply(in: context, deleted: deleted)
+        case .scrimmage:
+            try decoder.decode(ScrimmagePayload.self, from: payload).apply(in: context, deleted: deleted)
+        case .scrimmageRound:
+            try decoder.decode(ScrimmageRoundPayload.self, from: payload).apply(in: context, deleted: deleted)
         }
     }
 }

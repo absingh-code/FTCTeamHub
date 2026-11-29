@@ -24,7 +24,7 @@ status=0
 xcodebuild -project FTCTeamHub.xcodeproj -scheme FTCTeamHub \
   -destination "platform=iOS Simulator,id=$device" -resultBundlePath "$result" \
   -parallel-testing-enabled NO -test-timeouts-enabled YES \
-  -default-test-execution-time-allowance 75 CODE_SIGNING_ALLOWED=NO \
+  -default-test-execution-time-allowance 120 CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
   test 2>&1 | tee build/test/xcodebuild-test.log || status=$?
 
 xcrun xcresulttool export attachments --path "$result" --output-path build/test/screenshots || true

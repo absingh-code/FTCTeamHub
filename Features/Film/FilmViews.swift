@@ -27,15 +27,7 @@ struct FilmLibraryView: View {
                     ContentUnavailableView(search.isEmpty ? "No clips saved" : "No matching clips", systemImage: "film")
                 }
                 ForEach(matches) { clip in
-                    NavigationLink { FilmPlayerView(library: library, clip: clip) } label: {
-                        VStack(alignment: .leading, spacing: DS.Spacing.xs) {
-                            Text(clip.title).font(.headline)
-                            Text([clip.contextLabel, FilmClip.timecode(clip.duration), clip.importedAt.formatted(date: .abbreviated, time: .omitted)]
-                                .compactMap { $0 }.joined(separator: " · "))
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                    .swipeActions { Button("Remove", role: .destructive) { deletion = clip } }
+                    clipRow(clip)
                 }
             }
         }
@@ -71,6 +63,20 @@ struct FilmLibraryView: View {
             Text("Removes the imported copy and its markers from the library.")
         }
         .onDisappear { importTask?.cancel() }
+    }
+
+    private func clipRow(_ clip: FilmClip) -> some View {
+        NavigationLink {
+            FilmPlayerView(library: library, clip: clip)
+        } label: {
+            VStack(alignment: .leading, spacing: DS.Spacing.xs) {
+                Text(clip.title).font(.headline)
+                if let label = clip.contextLabel { Text(label).font(.subheadline) }
+                let date = clip.importedAt.formatted(date: .abbreviated, time: .omitted)
+                Text("\(FilmClip.timecode(clip.duration)) · \(date)").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .swipeActions { Button("Remove", role: .destructive) { deletion = clip } }
     }
 
     private var matches: [FilmClip] {

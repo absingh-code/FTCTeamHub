@@ -20,6 +20,7 @@ struct TeamTabView: View {
                 NavigationLink { PracticeLabView() } label: { Label("Practice Lab", systemImage: "stopwatch") }
                 if let workspace {
                     NavigationLink { FilmLibraryView(library: workspace.film) } label: { Label("Match Film", systemImage: "film") }
+                    NavigationLink { ScrimmagesView(workspace: workspace) } label: { Label("Scrimmages", systemImage: "flag.2.crossed") }
                 }
                 NavigationLink { LocalAssistantView() } label: { Label("Local Assistant", systemImage: "text.bubble") }
             }

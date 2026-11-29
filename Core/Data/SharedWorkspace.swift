@@ -539,6 +539,8 @@ extension SharedRecordKind {
         case .practiceSession: "Practice session"
         case .practiceTrial: "Practice trial"
         case .shortlist: "Alliance shortlist"
+        case .scrimmage: "Scrimmage"
+        case .scrimmageRound: "Scrimmage round"
         }
     }
 }
