@@ -19,7 +19,7 @@ struct ContentView: View {
         case .signedIn(let user):
             if let team = auth.team, let workspace = auth.workspace {
                 if workspace.recordsReady {
-                    MainTabView(team: team, scope: user.id + ":" + team.id)
+                    MainTabView(team: team, scope: user.id + ":" + team.id, packetFolder: workspace.privateFolder)
                         .modelContainer(workspace.container)
                         .environment(\.teamWorkspace, workspace)
                         .id(user.id + ":" + team.id)
@@ -60,9 +60,9 @@ struct MainTabView: View {
     @State private var hubPath: [HubArea] = []
     @State private var previewWatchlist = SavedTeamsStore()
 
-    init(team: TeamAccess, scope: String) {
+    init(team: TeamAccess, scope: String, packetFolder: URL? = nil) {
         self.team = team
-        _competition = State(initialValue: CompetitionWorkspace(teamNumber: team.number, scope: scope))
+        _competition = State(initialValue: CompetitionWorkspace(teamNumber: team.number, scope: scope, packetFolder: packetFolder))
     }
 
     enum Tab: Hashable {

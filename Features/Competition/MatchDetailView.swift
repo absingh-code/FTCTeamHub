@@ -61,6 +61,11 @@ struct MatchDetailView: View {
                 }
             }
             Section("Match Preparation") {
+                if let shared {
+                    NavigationLink {
+                        FilmLibraryView(library: shared.film, matchKey: match.key.id, contextLabel: "\(event.name) · \(match.label)")
+                    } label: { Label("Match Film", systemImage: "film") }
+                }
                 Button { showPlan = true } label: {
                     Label("Open Strategy Plan", systemImage: "list.bullet.clipboard")
                 }

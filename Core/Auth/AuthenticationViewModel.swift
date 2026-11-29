@@ -37,6 +37,8 @@ final class AuthenticationViewModel {
     private(set) var checkingMembership = false
     private(set) var isGoogleConfigured = false
     private(set) var isEmailConfigured = false
+    private(set) var isPhoneConfigured = false
+    private(set) var phoneVerified = false
     private(set) var verificationResendAt = Date.distantPast
     private(set) var previousGoogleID: String?
     var isSigningIn: Bool { if case .signingIn = authState { true } else { false } }
@@ -89,9 +91,10 @@ final class AuthenticationViewModel {
         db.settings = settings
         backend = db
         isEmailConfigured = true
+        let callbacks = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? []
+        isPhoneConfigured = callbacks.contains { $0["CFBundleURLName"] as? String == "Firebase Phone Verification" }
         if let clientID = options.clientID, clientID.hasSuffix(".apps.googleusercontent.com"),
-           let config = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]],
-           config.contains(where: {
+           callbacks.contains(where: {
                ($0["CFBundleURLSchemes"] as? [String])?.contains(
                    clientID.split(separator: ".").reversed().joined(separator: ".")) == true
            }) {
@@ -166,6 +169,45 @@ final class AuthenticationViewModel {
         guard Auth.auth().currentUser?.uid == account.uid else { return false }
         await receive(account)
         return true
+    }
+
+    func requestPhoneCode(_ number: String, uid: String) async throws -> String {
+        guard isPhoneConfigured, let account = Auth.auth().currentUser,
+              account.uid == uid, account.isEmailVerified else {
+            throw WorkspaceError.message("Sign in with your verified email before adding a phone number.")
+        }
+        let token = try await account.getIDTokenResult()
+        guard Date.now.timeIntervalSince(token.authDate) < 10 * 60 else {
+            throw WorkspaceError.message("Sign out and sign in again with your existing method before changing your phone number.")
+        }
+        guard Auth.auth().currentUser?.uid == uid else { throw CancellationError() }
+        Auth.auth().useAppLanguage()
+        do { return try await PhoneAuthProvider.provider().verifyPhoneNumber(number, uiDelegate: nil) }
+        catch { throw WorkspaceError.message("Couldn’t send a code. Check the country code, number and connection before trying again.") }
+    }
+
+    func verifyPhoneCode(_ code: String, verificationID: String, uid: String) async throws {
+        guard isPhoneConfigured, let account = Auth.auth().currentUser,
+              account.uid == uid, account.isEmailVerified else { throw CancellationError() }
+        let token = try await account.getIDTokenResult()
+        guard Date.now.timeIntervalSince(token.authDate) < 10 * 60, Auth.auth().currentUser?.uid == uid else {
+            throw WorkspaceError.message("Sign in again with your existing method, then request a new code.")
+        }
+        let credential = PhoneAuthProvider.provider().credential(withVerificationID: verificationID, verificationCode: code)
+        do {
+            if account.phoneNumber == nil { _ = try await account.link(with: credential) }
+            else { try await account.updatePhoneNumber(credential) }
+        } catch {
+            let code = (error as NSError).code
+            if code == AuthErrorCode.sessionExpired.rawValue {
+                throw WorkspaceError.message("This code expired. Request a new one.")
+            }
+            if code == AuthErrorCode.invalidVerificationCode.rawValue {
+                throw WorkspaceError.message("That code didn’t match. Check the latest text message and try again.")
+            }
+            throw WorkspaceError.message("Couldn’t verify this number. Try again or ask your team administrator about account recovery.")
+        }
+        if Auth.auth().currentUser?.uid == uid { phoneVerified = account.phoneNumber != nil }
     }
 
     func signIn() async {
@@ -357,6 +399,7 @@ final class AuthenticationViewModel {
         currentUser = AppUser(id: account.uid, name: String((account.displayName ?? "Team member").prefix(120)),
                               email: email.lowercased(), role: "", profileImageURL: account.photoURL?.absoluteString)
         previousGoogleID = account.providerData.first { $0.providerID == "google.com" }?.uid
+        phoneVerified = account.phoneNumber != nil
         authState = .membership
         await refreshMemberships()
     }
@@ -383,6 +426,7 @@ final class AuthenticationViewModel {
         generation = UUID()
         currentUser = nil
         previousGoogleID = nil
+        phoneVerified = false
         teams = []
         membershipError = nil
         checkingMembership = false

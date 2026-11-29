@@ -17,6 +17,10 @@ struct TeamTabView: View {
             Section("Team Tools") {
                 NavigationLink(value: HubArea.work) { Label("Work", systemImage: "checklist") }
                 NavigationLink(value: HubArea.pit) { Label("Pit", systemImage: "wrench.and.screwdriver") }
+                if let workspace {
+                    NavigationLink { FilmLibraryView(library: workspace.film) } label: { Label("Match Film", systemImage: "film") }
+                }
+                NavigationLink { LocalAssistantView() } label: { Label("Local Assistant", systemImage: "text.bubble") }
             }
             if let workspace {
                 Section("Communication") {
@@ -193,6 +197,13 @@ struct AccountSettingsView: View {
                     LabeledContent("Name", value: user.name)
                     if !user.email.isEmpty { LabeledContent("Email", value: user.email) }
                     if let team = auth.team { LabeledContent("Team role", value: team.roleLabel) }
+                    if auth.isPhoneConfigured {
+                        NavigationLink {
+                            PhoneVerificationView(uid: user.id)
+                        } label: {
+                            LabeledContent("Phone verification", value: auth.phoneVerified ? "Verified" : "Optional")
+                        }
+                    }
                 }
             }
             Section("App") {

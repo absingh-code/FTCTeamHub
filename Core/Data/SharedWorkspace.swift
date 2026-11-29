@@ -55,6 +55,7 @@ final class SharedWorkspace {
     let container: ModelContainer
     let watchlist: SavedTeamsStore
     let privateFolder: URL
+    @ObservationIgnored private(set) lazy var film = FilmLibrary(privateFolder: privateFolder)
 
     private(set) var members: [AppUser] = []
     private(set) var announcements: [WorkspaceMessage] = []
@@ -134,6 +135,7 @@ final class SharedWorkspace {
     func stop() {
         running = false
         watchlist.stop()
+        film.close()
         listeners.forEach { $0.remove() }
         listeners.removeAll()
         closeChat()

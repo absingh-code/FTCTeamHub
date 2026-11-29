@@ -9,6 +9,9 @@ struct ScoutFeed<Value: Sendable>: Sendable {
     var isStale: Bool { fallback || Date.now.timeIntervalSince(fetchedAt) > 300 }
 }
 
+extension ScoutFeed: Decodable where Value: Decodable {}
+extension ScoutFeed: Encodable where Value: Encodable {}
+
 enum ScoutAPIError: LocalizedError {
     case unavailable
     case response(Int)

@@ -1,5 +1,4 @@
 import SwiftUI
-import GoogleSignIn
 
 @main
 @MainActor
@@ -15,7 +14,7 @@ struct FTCTeamHubApp: App {
                 .preferredColorScheme(Appearance(rawValue: appearance)?.scheme)
                 .tint(DS.Color.accent)
                 .task { auth.restore() }
-                .onOpenURL { _ = GIDSignIn.sharedInstance.handle($0) }
+                .onOpenURL { _ = AppDelegate.handleAuthenticationURL($0) }
         }
     }
 }

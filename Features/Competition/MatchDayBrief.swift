@@ -8,12 +8,16 @@ struct MatchDayBrief: View {
 
     @Environment(CompetitionWorkspace.self) private var competition
     @Environment(AuthenticationViewModel.self) private var auth
+    @Environment(\.teamWorkspace) private var workspace
     @Query private var assignments: [ScoutAssignment]
     @Query private var issues: [RobotIssue]
     @Query private var reports: [MatchObservation]
     @Query private var runs: [ChecklistRun]
     @State private var preparing = false
     @State private var packetStatus: String?
+    @State private var packet: CompetitionWorkspace.OfflinePacket?
+    @State private var showSchedule = false
+    @State private var scoutTarget: ScoutTarget?
 
     private var mine: [ScoutAssignment] {
         assignments.filter { row in
@@ -36,8 +40,8 @@ struct MatchDayBrief: View {
             Section("Scouting") {
                 if mine.isEmpty { Text("You have no open assignment for this match.").foregroundStyle(.secondary) }
                 ForEach(mine) { assignment in
-                    NavigationLink(directory.label(assignment.team)) {
-                        MatchReportStart(target: ScoutTarget(match: match, team: assignment.team))
+                    Button(directory.label(assignment.team)) {
+                        scoutTarget = ScoutTarget(match: match, team: assignment.team)
                     }
                 }
             }
@@ -60,26 +64,55 @@ struct MatchDayBrief: View {
                 if let date = competition.detail?.matches?.fetchedAt {
                     LabeledContent("Schedule retrieved", value: date.formatted(date: .abbreviated, time: .shortened))
                 }
-                Button(preparing ? "Preparing Schedule" : "Prepare Schedule for Offline", systemImage: "arrow.down.circle") {
-                    preparing = true
-                    Task {
-                        await competition.loadSelected(refresh: true)
-                        if let schedule = competition.detail?.matches {
-                            let count = schedule.value.count
-                            packetStatus = schedule.fallback
-                                ? "Retained \(count) previously downloaded matches."
-                                : "Downloaded \(count) matches, with team names and rankings when available."
-                        } else {
-                            packetStatus = "The schedule is unavailable. Connect and try again."
+            }
+            if workspace != nil {
+                Section("Offline Event Packet") {
+                    Button(preparing ? "Preparing Event" : "Prepare for Offline", systemImage: "arrow.down.circle", action: prepare)
+                        .disabled(preparing || competition.selected?.id != event.id)
+                    if let packet {
+                        LabeledContent("Saved on this device", value: packet.capturedAt.formatted(date: .abbreviated, time: .shortened))
+                        Text("\(packet.detail.matches?.value.count ?? 0) matches · \(packet.detail.names?.value.count ?? 0) team names · \(packet.assignments.count) of your assignments")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        if !packet.assignments.isEmpty {
+                            DisclosureGroup("Saved Assignments") { ForEach(packet.assignments, id: \.self) { Text($0) } }
                         }
-                        preparing = false
+                        Button("Preview Shareable Schedule") { showSchedule = true }
                     }
+                    FormSaveError(message: packetStatus)
                 }
-                .disabled(preparing || competition.selected?.id != event.id)
-                if let packetStatus { Text(packetStatus).font(.footnote).foregroundStyle(.secondary) }
             }
         }
         .navigationTitle("Match Day Brief")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: event.id) { packet = competition.offlinePacket(for: event) }
+        .sheet(item: $scoutTarget) { MatchReportStart(target: $0) }
+        .sheet(isPresented: $showSchedule) {
+            if let packet {
+                NavigationStack {
+                    ScrollView { Text(packet.scheduleText).frame(maxWidth: .infinity, alignment: .leading).padding() }
+                        .navigationTitle("Schedule Preview")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Done") { showSchedule = false } }
+                            ToolbarItem(placement: .primaryAction) { ShareLink(item: packet.scheduleText) }
+                        }
+                }
+            }
+        }
+    }
+
+    private func prepare() {
+        preparing = true
+        packetStatus = nil
+        let prefix = "\(event.season):\(event.code.uppercased()):"
+        let pending = assignments.filter { row in
+            row.matchKey.hasPrefix(prefix) && row.author == auth.currentUser?.id &&
+            !reports.contains { $0.identity == row.identity && $0.submittedAt != nil }
+        }.map { "\($0.matchLabel) · \(directory.label($0.team))" }.sorted()
+        Task {
+            defer { preparing = false }
+            do { packet = try await competition.preparePacket(for: event, assignments: pending) }
+            catch { packetStatus = error.localizedDescription }
+        }
     }
 }
