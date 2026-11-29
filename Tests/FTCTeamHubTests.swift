@@ -7,6 +7,42 @@ final class FTCTeamHubTests: XCTestCase {
     private let event = FTCEvent(season: 2026, code: "USNJSOM3", name: "Test meet", start: "2026-11-15",
                                  end: "2026-11-15", timezone: "America/New_York", location: nil, modifiedRules: nil)
 
+    @MainActor
+    func testWatchlistReopensAndNormalizesTheExactTeam() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("watchlist.json")
+        let team = SavedTeam(number: 36611, name: "Wild Circuits", region: nil)
+        XCTAssertTrue(SavedTeamsStore(url: url).set(team, active: true))
+        XCTAssertEqual(TeamSearchTerm(" FTC #36611 ").exactNumber, team.number)
+        let reopened = SavedTeamsStore(url: url)
+        XCTAssertEqual(reopened.teams, [team])
+        XCTAssertTrue(reopened.set(team, active: false))
+        XCTAssertFalse(SavedTeamsStore(url: url).contains(team.number))
+    }
+
+    @MainActor
+    func testPracticeProjectionKeepsTrialsIndependentAndExcludesIncompleteAttempts() throws {
+        let schema = WorkspaceStore.current
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: schema, configurations: [config])
+        let context = container.mainContext
+        let session = UUID()
+        for (outcome, seconds) in [("Success", 4.0), ("Miss", 8.0), ("Incomplete", 99.0)] {
+            let trial = PracticeTrial(sessionID: session, outcome: outcome, duration: seconds, note: "", author: "scout")
+            let record = try XCTUnwrap(SharedRecord.capture(trial))
+            try record.apply(in: context, deleted: false)
+        }
+        try context.save()
+        let rows = try context.fetch(FetchDescriptor<PracticeTrial>())
+        XCTAssertEqual(rows.count, 3)
+        let results = PracticeResults(trials: rows)
+        XCTAssertEqual(results.completed, 2)
+        XCTAssertEqual(results.successes, 1)
+        XCTAssertEqual(results.medianSeconds, 6.0)
+    }
+
     func testPartialMatchLeavesMissingFieldsUnknown() throws {
         let match = try decodeMatch("""
             {"eventSeason":2026,"eventCode":"USNJSOM3","id":10006,"hasBeenPlayed":false,"tournamentLevel":"Quals"}

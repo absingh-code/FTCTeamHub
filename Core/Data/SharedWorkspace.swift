@@ -171,7 +171,11 @@ final class SharedWorkspace {
     }
 
     func reportDelivery(_ identity: String) -> String {
-        let id = SharedRecord.id(.matchReport, identity)
+        delivery(.matchReport, key: identity)
+    }
+
+    func delivery(_ kind: SharedRecordKind, key: String) -> String {
+        let id = SharedRecord.id(kind, key)
         if let write = pending.last(where: { $0.record?.id == id }) {
             return write.failure == nil ? "Waiting to sync" : "Needs attention"
         }
@@ -532,6 +536,9 @@ extension SharedRecordKind {
         case .checklistTemplate: "Checklist template"
         case .checklistRun: "Checklist run"
         case .matchPlan: "Match plan"
+        case .practiceSession: "Practice session"
+        case .practiceTrial: "Practice trial"
+        case .shortlist: "Alliance shortlist"
         }
     }
 }

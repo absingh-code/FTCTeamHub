@@ -234,6 +234,39 @@ test('scouting keys, votes and revocation remain enforced', async () => {
   await assertFails(setDoc(doc(scout, messagePath(id())), { text: 'Revoked', sender: 'scout', createdAt: serverTimestamp() }));
 });
 
+test('practice trials preserve authorship and shortlist writes protect the preceding order', async () => {
+  const session = id();
+  const sessionFields = { id: session, title: 'Intake repeatability', season: 2026, robotRevision: 'Rev B',
+    conditions: 'Three starts from the mark', targetPercent: 80, created: Date.now() };
+  const sessionDoc = doc(leader, 'workspaces', team, 'records', `practiceSession:${session}`);
+  const initial = record({ kind: 'practiceSession', key: session, actor: 'mentor', fields: sessionFields });
+  await setDoc(sessionDoc, initial);
+  const trial = id();
+  const trialFields = { id: trial, sessionID: session, outcome: 'Miss', duration: 5.1, created: Date.now(),
+    note: 'Stopped short of the mark', author: 'mentor' };
+  await setDoc(doc(leader, 'workspaces', team, 'records', `practiceTrial:${trial}`),
+    record({ kind: 'practiceTrial', key: trial, actor: 'mentor', fields: trialFields }));
+  const missingSession = id();
+  await assertFails(setDoc(doc(leader, 'workspaces', team, 'records', `practiceTrial:${missingSession}`),
+    record({ kind: 'practiceTrial', key: missingSession, actor: 'mentor', fields: { ...trialFields, id: missingSession, sessionID: id() } })));
+  await assertFails(getDocs(collection(outsider, 'workspaces', team, 'records')));
+  await setDoc(sessionDoc, record({ kind: 'practiceSession', key: session, actor: 'mentor', prior: initial.revision,
+    fields: { ...sessionFields, readyBy: 'mentor', readyAt: Date.now() } }));
+
+  const eventID = '2026:TEST';
+  const list = doc(leader, 'workspaces', team, 'records', `shortlist:${eventID}`);
+  const listFields = { eventID, teams: [36611, 12345], previous: [], updated: Date.now(), editor: 'mentor' };
+  const first = record({ kind: 'shortlist', key: eventID, actor: 'mentor', fields: listFields });
+  await setDoc(list, first);
+  await assertFails(setDoc(list, record({ kind: 'shortlist', key: eventID, actor: 'mentor', prior: first.revision,
+    fields: { ...listFields, teams: [12345, 36611] } })));
+  await assertFails(setDoc(list, record({ kind: 'shortlist', key: eventID, actor: 'mentor', prior: first.revision,
+    fields: { ...listFields, teams: [12345, 12345], previous: listFields.teams } })));
+  await setDoc(list, record({ kind: 'shortlist', key: eventID, actor: 'mentor', prior: first.revision,
+    fields: { ...listFields, teams: [12345, 36611], previous: listFields.teams } }));
+  assert.deepEqual((await getDoc(list)).data().data.previous, listFields.teams);
+});
+
 test('inventory changes require an atomic, attributed quantity history', async () => {
   const key = id();
   const ref = doc(leader, 'workspaces', team, 'records', 'inventory:' + key);

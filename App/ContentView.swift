@@ -60,9 +60,9 @@ struct MainTabView: View {
     @State private var hubPath: [HubArea] = []
     @State private var previewWatchlist = SavedTeamsStore()
 
-    init(team: TeamAccess, scope: String, packetFolder: URL? = nil) {
+    init(team: TeamAccess, scope: String, packetFolder: URL? = nil, competition: CompetitionWorkspace? = nil) {
         self.team = team
-        _competition = State(initialValue: CompetitionWorkspace(teamNumber: team.number, scope: scope, packetFolder: packetFolder))
+        _competition = State(initialValue: competition ?? CompetitionWorkspace(teamNumber: team.number, scope: scope, packetFolder: packetFolder))
     }
 
     enum Tab: Hashable {

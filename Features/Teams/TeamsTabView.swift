@@ -18,6 +18,7 @@ struct TeamDirectoryView: View {
     var showFilter = false
     @Environment(CompetitionWorkspace.self) private var event
     @Environment(\.savedTeams) private var saved
+    @Environment(\.teamWorkspace) private var shared
     @State private var input = ""
     @State private var remote: [SavedTeam] = []
     @State private var loading = false
@@ -91,6 +92,11 @@ struct TeamDirectoryView: View {
                             standings: detail.standings?.value.reduce(into: [:]) { $0[$1.teamNumber] = $1.stats } ?? [:])
                     } label: { Label("Compare Event Teams", systemImage: "rectangle.split.2x1") }
                 }
+            }
+            if shared != nil, let active = event.selected {
+                NavigationLink {
+                    AllianceShortlistView(event: active, directory: event.detail?.directory ?? TeamDirectory(names: [:]))
+                } label: { Label("Alliance Shortlist", systemImage: "list.number") }
             }
         }
         .navigationTitle(showFilter ? "Teams" : "Saved Teams")

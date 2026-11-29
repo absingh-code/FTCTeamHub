@@ -241,6 +241,7 @@ final class RobotIssue {
     var updated: Date
     var matchKey: String?
     var matchLabel: String?
+    var practiceTrialID: UUID?
     var resolution: String
 
     init(title: String, detail: String, subsystem: RobotSubsystem, severity: IssueSeverity,

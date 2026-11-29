@@ -12,7 +12,7 @@ enum WorkspaceStore {
         AppUser.self, TaskItem.self, NotebookEntry.self, ScoutingRecord.self,
         Idea.self, InventoryItem.self, TeamEventRecord.self, MatchObservation.self,
         PitObservation.self, ScoutAssignment.self, RobotIssue.self, ChecklistTemplate.self,
-        ChecklistRun.self, MatchPlan.self
+        ChecklistRun.self, MatchPlan.self, PracticeSession.self, PracticeTrial.self, AllianceShortlist.self
     ])
 
     static func open(for userID: String, local: Bool) throws -> ModelContainer {

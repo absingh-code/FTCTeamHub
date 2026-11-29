@@ -3,6 +3,7 @@ import SwiftData
 
 enum SharedRecordKind: String, Codable {
     case task, note, idea, inventory, teamEvent, matchReport, pitReport, scoutAssignment, issue, checklistTemplate, checklistRun, matchPlan
+    case practiceSession, practiceTrial, shortlist
 }
 
 struct SharedRecord: Codable {
@@ -42,6 +43,12 @@ struct SharedRecord: Codable {
             return try make(.checklistRun, row.id.uuidString, nil, ChecklistRunPayload(row))
         case let row as MatchPlan:
             return try make(.matchPlan, row.matchKey, nil, MatchPlanPayload(row))
+        case let row as PracticeSession:
+            return try make(.practiceSession, row.id.uuidString, nil, PracticeSessionPayload(row))
+        case let row as PracticeTrial:
+            return try make(.practiceTrial, row.id.uuidString, row.author, PracticeTrialPayload(row))
+        case let row as AllianceShortlist:
+            return try make(.shortlist, row.eventID, nil, ShortlistPayload(row))
         default: return nil
         }
     }
@@ -95,7 +102,117 @@ struct SharedRecord: Codable {
         case .matchPlan:
             let value = try decoder.decode(MatchPlanPayload.self, from: payload)
             if deleted { try value.remove(from: context) } else { try value.project(in: context) }
+        case .practiceSession:
+            try decoder.decode(PracticeSessionPayload.self, from: payload).apply(in: context, deleted: deleted)
+        case .practiceTrial:
+            try decoder.decode(PracticeTrialPayload.self, from: payload).apply(in: context, deleted: deleted)
+        case .shortlist:
+            try decoder.decode(ShortlistPayload.self, from: payload).apply(in: context, deleted: deleted)
         }
+    }
+}
+
+private struct ShortlistPayload: Codable {
+    let eventID: String
+    let teams: [Int]
+    let previous: [Int]
+    let updated: Date
+    let editor: String
+
+    init(_ row: AllianceShortlist) {
+        eventID = row.eventID
+        teams = row.teams
+        previous = row.previous
+        updated = row.updated
+        editor = row.editor
+    }
+
+    @MainActor func apply(in context: ModelContext, deleted: Bool) throws {
+        let key = eventID
+        let previousRow = try context.fetch(FetchDescriptor<AllianceShortlist>(predicate: #Predicate { $0.eventID == key })).first
+        if deleted {
+            if let previousRow { context.delete(previousRow) }
+            return
+        }
+        let row = previousRow ?? AllianceShortlist(eventID: eventID, teams: teams, previous: previous, updated: updated, editor: editor)
+        row.teams = teams
+        row.previous = previous
+        row.updated = updated
+        row.editor = editor
+        if previousRow == nil { context.insert(row) }
+    }
+}
+
+private struct PracticeSessionPayload: Codable {
+    let id: UUID
+    let season: Int
+    let title: String
+    let robotRevision: String
+    let conditions: String
+    let targetPercent: Int
+    let created: Date
+    let readyBy: String?
+    let readyAt: Date?
+
+    init(_ row: PracticeSession) {
+        id = row.id
+        season = row.season
+        title = row.title
+        robotRevision = row.robotRevision
+        conditions = row.conditions
+        targetPercent = row.targetPercent
+        created = row.created
+        readyBy = row.readyBy
+        readyAt = row.readyAt
+    }
+
+    @MainActor func apply(in context: ModelContext, deleted: Bool) throws {
+        let key = id
+        let previous = try context.fetch(FetchDescriptor<PracticeSession>(predicate: #Predicate { $0.id == key })).first
+        if deleted {
+            if let previous { context.delete(previous) }
+            return
+        }
+        let row = previous ?? PracticeSession(id: id, season: season, title: title, robotRevision: robotRevision,
+                                               conditions: conditions, targetPercent: targetPercent, created: created)
+        row.readyBy = readyBy
+        row.readyAt = readyAt
+        if previous == nil { context.insert(row) }
+    }
+}
+
+private struct PracticeTrialPayload: Codable {
+    let id: UUID
+    let sessionID: UUID
+    let outcome: String
+    let duration: Double?
+    let note: String
+    let author: String
+    let created: Date
+
+    init(_ row: PracticeTrial) {
+        id = row.id
+        sessionID = row.sessionID
+        outcome = row.outcome
+        duration = row.duration
+        note = row.note
+        author = row.author
+        created = row.created
+    }
+
+    @MainActor func apply(in context: ModelContext, deleted: Bool) throws {
+        let key = id
+        let previous = try context.fetch(FetchDescriptor<PracticeTrial>(predicate: #Predicate { $0.id == key })).first
+        if deleted {
+            if let previous { context.delete(previous) }
+            return
+        }
+        let row = previous ?? PracticeTrial(id: id, sessionID: sessionID, outcome: outcome, duration: duration,
+                                             note: note, author: author, created: created)
+        row.outcome = outcome
+        row.duration = duration
+        row.note = note
+        if previous == nil { context.insert(row) }
     }
 }
 
@@ -523,6 +640,7 @@ private struct RobotIssuePayload: Codable {
     let updated: Date
     let matchKey: String?
     let matchLabel: String?
+    let practiceTrialID: UUID?
     let resolution: String
 
     init(_ row: RobotIssue) {
@@ -537,6 +655,7 @@ private struct RobotIssuePayload: Codable {
         updated = row.updated
         matchKey = row.matchKey
         matchLabel = row.matchLabel
+        practiceTrialID = row.practiceTrialID
         resolution = row.resolution
     }
 
@@ -555,6 +674,7 @@ private struct RobotIssuePayload: Codable {
         row.updated = updated
         row.matchKey = matchKey
         row.matchLabel = matchLabel
+        row.practiceTrialID = practiceTrialID
         row.resolution = resolution
         if existing == nil { context.insert(row) }
     }

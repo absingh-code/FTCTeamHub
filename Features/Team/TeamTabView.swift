@@ -17,6 +17,7 @@ struct TeamTabView: View {
             Section("Team Tools") {
                 NavigationLink(value: HubArea.work) { Label("Work", systemImage: "checklist") }
                 NavigationLink(value: HubArea.pit) { Label("Pit", systemImage: "wrench.and.screwdriver") }
+                NavigationLink { PracticeLabView() } label: { Label("Practice Lab", systemImage: "stopwatch") }
                 if let workspace {
                     NavigationLink { FilmLibraryView(library: workspace.film) } label: { Label("Match Film", systemImage: "film") }
                 }

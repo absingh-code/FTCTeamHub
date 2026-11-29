@@ -46,9 +46,10 @@ service cloud.firestore {
     function uuid(value) { return value is string && value.matches('[A-F0-9-]{36}'); }
     function recordKind(kind) {
       return kind in ['task', 'note', 'idea', 'inventory', 'teamEvent', 'matchReport',
-                      'pitReport', 'scoutAssignment', 'issue', 'checklistTemplate', 'checklistRun', 'matchPlan'];
+                      'pitReport', 'scoutAssignment', 'issue', 'checklistTemplate', 'checklistRun', 'matchPlan',
+                      'practiceSession', 'practiceTrial', 'shortlist'];
     }
-    function attributed(kind) { return kind in ['note', 'idea', 'matchReport', 'pitReport', 'scoutAssignment']; }
+    function attributed(kind) { return kind in ['note', 'idea', 'matchReport', 'pitReport', 'scoutAssignment', 'practiceTrial']; }
     function assigned(team, data) {
       return !('assignedToID' in data) || (data.assignedToID is string
         && (get(memberPath(team, data.assignedToID)).data.active == true
@@ -63,6 +64,14 @@ service cloud.firestore {
     }
     function count(data, key) {
       return !(key in data) || (data[key] is int && data[key] >= 0 && data[key] <= 999);
+    }
+    function teamAt(teams, index) {
+      return teams.size() <= index || (teams[index] is int && teams[index] > 0 && teams[index] <= 999999);
+    }
+    function shortlistTeams(teams) {
+      return teams is list && teams.size() <= 10 && teams.toSet().size() == teams.size()
+        && teamAt(teams, 0) && teamAt(teams, 1) && teamAt(teams, 2) && teamAt(teams, 3) && teamAt(teams, 4)
+        && teamAt(teams, 5) && teamAt(teams, 6) && teamAt(teams, 7) && teamAt(teams, 8) && teamAt(teams, 9);
     }
     function recordFields(team, kind, key, data, author) {
       return kind == 'task' ? (uuid(key) && data.id == key && shortText(data.title, 1, 300)
@@ -90,6 +99,7 @@ service cloud.firestore {
           && shortText(data.reliability, 1, 4000))
         : kind == 'scoutAssignment' ? (matchIdentity(data, key, author))
         : kind == 'issue' ? (uuid(key) && data.id == key && shortText(data.title, 1, 300)
+          && (!('practiceTrialID' in data) || uuid(data.practiceTrialID))
           && data.status in ['Open', 'In Progress', 'Ready to Verify', 'Resolved']
           && data.severity in ['Low', 'Normal', 'High', 'Critical']
           && (data.status != 'Resolved' || shortText(data.resolution, 1, 10000)))
@@ -104,6 +114,23 @@ service cloud.firestore {
               || (resource != null && resource.data.data.get('completedBy', '') == data.completedBy
                 && resource.data.data.get('completed', 0) == data.completed)))))
         : kind == 'matchPlan' ? (data.matchKey == key && shortText(data.strategy, 0, 20000))
+        : kind == 'practiceSession' ? (uuid(key) && data.id == key
+          && data.keys().hasOnly(['id', 'season', 'title', 'robotRevision', 'conditions', 'targetPercent', 'created', 'readyBy', 'readyAt'])
+          && data.season is int && data.season >= 2019 && data.season <= 2100
+          && shortText(data.title, 1, 160) && shortText(data.robotRevision, 1, 100)
+          && shortText(data.conditions, 0, 1200) && data.created is number
+          && data.targetPercent is int && data.targetPercent >= 1 && data.targetPercent <= 100
+          && (!('readyBy' in data) || (coordinator(team) && data.readyBy == request.auth.uid && data.readyAt is number)))
+        : kind == 'practiceTrial' ? (uuid(key) && data.id == key && uuid(data.sessionID)
+          && data.keys().hasOnly(['id', 'sessionID', 'outcome', 'duration', 'note', 'author', 'created'])
+          && data.author == author && data.created is number && shortText(data.note, 0, 600)
+          && data.outcome in ['Success', 'Miss', 'Incomplete']
+          && (!('duration' in data) || (data.duration is number && data.duration >= 0 && data.duration <= 3600))
+          && get(recordPath(team, 'practiceSession:' + data.sessionID)).data.deleted == false)
+        : kind == 'shortlist' ? (coordinator(team) && data.eventID == key && key.matches('[0-9]{4}:[A-Z0-9_-]{1,64}')
+          && data.keys().hasOnly(['eventID', 'teams', 'previous', 'updated', 'editor'])
+          && data.editor == request.auth.uid && data.updated is number
+          && shortlistTeams(data.teams) && shortlistTeams(data.previous))
         : false;
     }
     function record(team, id) {
@@ -182,11 +209,19 @@ service cloud.firestore {
         allow read: if member(team);
         allow create: if writer(team) && record(team, id)
           && request.resource.data.prior == '' && request.resource.data.deleted == false
+          && (request.resource.data.kind != 'shortlist' || request.resource.data.data.previous.size() == 0)
           && (request.resource.data.kind != 'inventory' || pairedStockChange(team, id, request.resource.data, 0));
         allow update: if writer(team) && record(team, id)
           && request.resource.data.prior == resource.data.revision
           && request.resource.data.revision != resource.data.revision
           && request.resource.data.kind == resource.data.kind
+          && (resource.data.kind != 'shortlist' || (request.resource.data.deleted == false
+            && request.resource.data.data.previous == resource.data.data.teams))
+          && (resource.data.kind != 'practiceSession' || (coordinator(team)
+            && request.resource.data.deleted == false
+            && request.resource.data.data.diff(resource.data.data).affectedKeys().hasOnly(['readyBy', 'readyAt'])))
+          && (resource.data.kind != 'practiceTrial' || (request.resource.data.data.sessionID == resource.data.data.sessionID
+            && request.resource.data.data.created == resource.data.data.created))
           && (resource.data.kind != 'inventory' || stockQuantity(resource.data) == stockQuantity(request.resource.data)
             || pairedStockChange(team, id, request.resource.data, stockQuantity(resource.data)))
           && (!attributed(resource.data.kind) || request.resource.data.author == resource.data.author);

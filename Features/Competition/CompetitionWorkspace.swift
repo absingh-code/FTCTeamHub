@@ -55,6 +55,18 @@ final class CompetitionWorkspace {
     private var eventRequest = UUID()
     private var detailRequest = UUID()
 
+    #if DEBUG
+    private var usesFixture = false
+
+    func setFixture(event: FTCEvent, matches: [FTCMatch], names: [Int: String]) {
+        usesFixture = true
+        selected = event
+        events = ScoutFeed(value: [event], fetchedAt: .now, fallback: false)
+        detail = EventDetail(matches: ScoutFeed(value: matches, fetchedAt: .now, fallback: false),
+                             names: ScoutFeed(value: names, fetchedAt: .now, fallback: false))
+    }
+    #endif
+
     struct EventDetail: Codable {
         var matches: ScoutFeed<[FTCMatch]>?
         var standings: ScoutFeed<[FTCParticipation]>?
@@ -146,6 +158,9 @@ final class CompetitionWorkspace {
     }
 
     func loadEvents(refresh: Bool = false) async {
+        #if DEBUG
+        guard !usesFixture else { return }
+        #endif
         let request = UUID()
         eventRequest = request
         let year = season
@@ -196,6 +211,9 @@ final class CompetitionWorkspace {
     }
 
     func loadSelected(refresh: Bool = false) async {
+        #if DEBUG
+        guard !usesFixture else { return }
+        #endif
         let request = UUID()
         detailRequest = request
         guard let event = selected else {

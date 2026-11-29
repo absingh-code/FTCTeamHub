@@ -25,7 +25,33 @@ final class WorkspaceSmokeTests: XCTestCase {
         app.launchArguments = ["--ui-testing-login", "-appearance", "Light"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Team Hub"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Continue with Email"].exists)
         capture("Sign-in-light", from: app)
+        app.buttons["Continue with Email"].tap()
+        XCTAssertTrue(app.textFields["Email address"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.secureTextFields["Password"].exists)
+        capture("Email-sign-in-light", from: app)
+    }
+
+    @MainActor
+    func testOpenBriefAndUndoWatchlistRemoval() {
+        let app = launchWorkspace(appearance: "Dark")
+        let nextMatch = app.buttons["Open Match"]
+        XCTAssertTrue(nextMatch.waitForExistence(timeout: 8))
+        capture("Home-dark", from: app)
+        nextMatch.tap()
+        XCTAssertTrue(app.navigationBars["Match Day Brief"].waitForExistence(timeout: 8))
+        capture("Match-day-brief-dark", from: app)
+        app.tabBars.buttons["Teams"].tap()
+        let save = app.buttons["Save team 36611"]
+        XCTAssertTrue(save.waitForExistence(timeout: 8))
+        save.tap()
+        let remove = app.buttons["Remove saved team 36611"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 8))
+        remove.tap()
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(remove.waitForExistence(timeout: 8))
+        capture("Teams-watchlist-dark", from: app)
     }
 
     @MainActor
@@ -48,7 +74,9 @@ final class WorkspaceSmokeTests: XCTestCase {
     @MainActor
     func testReportAndResolveRobotIssue() {
         let app = launchWorkspace(appearance: "Dark")
-        app.buttons["Report a Robot Issue"].tap()
+        let quickIssue = app.buttons["Report a Robot Issue"]
+        if !quickIssue.isHittable { app.swipeUp() }
+        quickIssue.tap()
         XCTAssertTrue(app.navigationBars["New Robot Issue"].waitForExistence(timeout: 8))
         let title = "Check connector " + String(UUID().uuidString.prefix(4))
         let titleField = app.textFields["Title"]

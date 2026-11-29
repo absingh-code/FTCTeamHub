@@ -65,7 +65,10 @@ struct PreviewWorkspace: View {
         case "--screen=scouting":
             MatchReportStart(target: ScoutTarget(match: example, team: 36611))
         default:
-            MainTabView(team: team, scope: "ui-testing")
+            MainTabView(team: team, scope: "ui-testing", competition: competition)
+                .onAppear {
+                    competition.setFixture(event: event, matches: [example], names: [36611: "Wild Circuits"])
+                }
         }
     }
 
