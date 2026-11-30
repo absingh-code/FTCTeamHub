@@ -4,7 +4,7 @@ import os
 import plistlib
 from pathlib import Path
 
-bundle = "com.ftcteamhub.app"
+bundle = "com.wildcircuits36611.teamhub"
 resources = Path(__file__).resolve().parents[1] / "Resources"
 app_plist = resources / "Info.plist"
 firebase_plist = resources / "GoogleService-Info.plist"
@@ -25,7 +25,7 @@ try:
         if not client or not scheme or not client.endswith(".apps.googleusercontent.com") or ".".join(reversed(client.split("."))) != scheme:
             raise ValueError("Google callback is invalid")
 except (KeyError, ValueError, TypeError, AttributeError, plistlib.InvalidFileException):
-    raise SystemExit("Firebase setup needs a valid iOS plist for com.ftcteamhub.app with a matching Google callback when configured.") from None
+    raise SystemExit("Firebase setup needs a valid iOS plist for com.wildcircuits36611.teamhub with a matching Google callback when configured.") from None
 
 info = plistlib.loads(app_plist.read_bytes())
 url_types = [entry for entry in info.get("CFBundleURLTypes", [])

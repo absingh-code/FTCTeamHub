@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
     <key>application-identifier</key>
-    <string>DEMO000000.com.ftcteamhub.app</string>
+    <string>DEMO000000.com.wildcircuits36611.teamhub</string>
     <key>keychain-access-groups</key>
     <array>
-        <string>DEMO000000.com.ftcteamhub.app</string>
+        <string>DEMO000000.com.wildcircuits36611.teamhub</string>
     </array>
 </dict>
 </plist>

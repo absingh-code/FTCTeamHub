@@ -55,6 +55,6 @@ unzip -q "${ipas[0]}" -d "$verification"
 app="$verification/Payload/FTCTeamHub.app"
 codesign --verify --deep --strict "$app"
 codesign -dv "$app" 2>&1 | grep -Fx "TeamIdentifier=$team"
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = 'com.ftcteamhub.app'
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = 'com.wildcircuits36611.teamhub'
 shasum -a 256 "${ipas[0]}" | tee "$release/sha256.txt"
 git rev-parse HEAD > "$release/commit.txt"
