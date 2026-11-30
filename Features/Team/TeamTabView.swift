@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct TeamTabView: View {
     @Environment(AuthenticationViewModel.self) private var auth
     @Environment(\.teamWorkspace) private var workspace
+    @AppStorage("localAssistantEnabled") private var localAssistantEnabled = true
     @State private var showingInvite = false
 
     var body: some View {
@@ -14,6 +15,18 @@ struct TeamTabView: View {
                     Link("FIRST Team Profile", destination: URL(string: "https://ftc-events.firstinspires.org/team/\(team.number)")!)
                 }
             }
+            Section("Team Tools") {
+                NavigationLink(value: HubArea.work) { Label("Work", systemImage: "checklist") }
+                NavigationLink(value: HubArea.pit) { Label("Pit", systemImage: "wrench.and.screwdriver") }
+                NavigationLink { PracticeLabView() } label: { Label("Practice Lab", systemImage: "stopwatch") }
+                if let workspace {
+                    NavigationLink { FilmLibraryView(library: workspace.film) } label: { Label("Match Film", systemImage: "film") }
+                    NavigationLink { ScrimmagesView(workspace: workspace) } label: { Label("Scrimmages", systemImage: "flag.2.crossed") }
+                }
+                if localAssistantEnabled {
+                    NavigationLink { LocalAssistantView() } label: { Label("Local Assistant", systemImage: "text.bubble") }
+                }
+            }
             if let workspace {
                 Section("Communication") {
                     NavigationLink { TeamChatView(workspace: workspace) } label: {
@@ -22,6 +35,11 @@ struct TeamTabView: View {
                     NavigationLink { AnnouncementList(workspace: workspace) } label: {
                         Label("Announcements", systemImage: "megaphone")
                     }
+                    if workspace.team.canCoordinate {
+                        NavigationLink { MessageReportsView(workspace: workspace) } label: {
+                            Label("Message Reports", systemImage: "flag")
+                        }
+                    }
                 }
                 Section("Membership") {
                     NavigationLink { RosterView(workspace: workspace) } label: {
@@ -29,6 +47,7 @@ struct TeamTabView: View {
                     }
                     if workspace.team.canCoordinate {
                         Button("Invite a Teammate", systemImage: "person.badge.plus") { showingInvite = true }
+                        NavigationLink { TeamPortabilityView(workspace: workspace) } label: { Label("Team Handoff", systemImage: "calendar.badge.clock") }
                     }
                     Button("Switch or Join a Team", systemImage: "arrow.left.arrow.right", action: auth.switchTeam)
                 }
@@ -45,8 +64,7 @@ struct TeamTabView: View {
                 }
             }
         }
-        .navigationTitle("Team")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Hub")
     }
 }
 
@@ -136,11 +154,11 @@ private struct InviteView: View {
             Form {
                 if invited {
                     Section("Invitation ready") {
-                        Text("Share this workspace code with \(email.trimmed). They can accept it after signing in with that Google email.")
+                        Text("Share this workspace code with \(email.trimmed). They can accept it after signing in with that verified email.")
                         ShareLink(item: workspace.team.id) { Label("Share Workspace Code", systemImage: "square.and.arrow.up") }
                     }
                 } else {
-                    TextField("Google email", text: $email)
+                    TextField("Email address", text: $email)
                         .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                     Picker("Role", selection: $role) {
                         ForEach(["member", "scout", "viewer"], id: \.self) { Text($0.capitalized).tag($0) }
@@ -178,6 +196,7 @@ private struct InviteView: View {
 struct AccountSettingsView: View {
     @Environment(AuthenticationViewModel.self) private var auth
     @AppStorage("appearance") private var appearance = Appearance.system.rawValue
+    @AppStorage("localAssistantEnabled") private var localAssistantEnabled = true
     @State private var signOut = false
     @State private var archive: LegacyArchive?
     @State private var exporting = false
@@ -190,12 +209,20 @@ struct AccountSettingsView: View {
                     LabeledContent("Name", value: user.name)
                     if !user.email.isEmpty { LabeledContent("Email", value: user.email) }
                     if let team = auth.team { LabeledContent("Team role", value: team.roleLabel) }
+                    if auth.isPhoneConfigured {
+                        NavigationLink {
+                            PhoneVerificationView(uid: user.id)
+                        } label: {
+                            LabeledContent("Phone verification", value: auth.phoneVerified ? "Verified" : "Optional")
+                        }
+                    }
                 }
             }
             Section("App") {
                 Picker("Appearance", selection: $appearance) {
                     ForEach(Appearance.allCases) { Text($0.rawValue).tag($0.rawValue) }
                 }
+                Toggle("Local Assistant", isOn: $localAssistantEnabled)
                 let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
                 let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
                 LabeledContent("Version", value: "\(version) (\(build))")

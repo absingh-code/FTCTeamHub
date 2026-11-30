@@ -3,6 +3,9 @@ import SwiftUI
 
 struct AuthenticationView: View {
     @Environment(AuthenticationViewModel.self) private var auth
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var email = ""
+    @State private var showingEmail = false
 
     var body: some View {
         ScrollView {
@@ -10,29 +13,203 @@ struct AuthenticationView: View {
                 TeamIdentity(name: "Wild Circuits", number: 36611)
                 VStack(alignment: .leading, spacing: DS.Spacing.sm) {
                     Text("Team Hub").font(DS.Font.display).accessibilityAddTraits(.isHeader)
-                    Text("Coordinate matches, share scouting and keep the robot ready.")
-                        .font(.title3).foregroundStyle(.secondary)
+                    Text("Scout matches and coordinate with your team.")
+                        .font(.body).foregroundStyle(DS.Color.detail)
                 }
-                if auth.isGoogleConfigured {
-                    GoogleSignInButton(scheme: .light, style: .wide, state: auth.isSigningIn ? .disabled : .normal) {
-                        Task { await auth.signIn() }
+                if auth.isEmailConfigured || auth.isGoogleConfigured {
+                    VStack(alignment: .leading, spacing: DS.Spacing.lg) {
+                        if auth.isEmailConfigured {
+                            Button { showingEmail = true } label: {
+                                if textSize.isAccessibilitySize {
+                                    Text("Email Sign-In").fixedSize(horizontal: false, vertical: true)
+                                } else {
+                                    Label("Continue with Email", systemImage: "envelope")
+                                }
+                            }
+                            .buttonStyle(HubPrimaryAction())
+                            .accessibilityLabel("Continue with Email")
+                            .disabled(auth.isSigningIn)
+                        }
+                        if auth.isGoogleConfigured {
+                            GoogleSignInButton(scheme: .light, style: .wide, state: auth.isSigningIn ? .disabled : .normal) {
+                                Task { await auth.signIn() }
+                            }
+                            .frame(minHeight: DS.Control.minimum)
+                            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                            .accessibilityIdentifier("google-sign-in")
+                        }
+                        if auth.isSigningIn { ProgressView("Signing in") }
+                        if case .error(let message) = auth.authState { FormSaveError(message: message) }
                     }
-                    .frame(minHeight: DS.Control.minimum)
-                    .accessibilityIdentifier("google-sign-in")
+                    .modifier(HubSurface())
                 } else {
                     DataNotice(title: "Sign-in unavailable",
-                               detail: "This build needs its Firebase and Google Sign-In configuration. Contact your team administrator for a configured build.",
+                               detail: "Contact your team administrator for a build connected to the team workspace.",
                                icon: "person.crop.circle.badge.exclamationmark", retry: nil)
                 }
-                if auth.isSigningIn { ProgressView("Signing in") }
-                if case .error(let message) = auth.authState { FormSaveError(message: message) }
             }
             .frame(maxWidth: 400, alignment: .leading)
             .padding(DS.Spacing.xxl)
-            .padding(.top, DS.Spacing.xxxl)
+            .padding(.top, textSize.isAccessibilitySize ? DS.Spacing.sm : DS.Spacing.xxxl)
             .frame(maxWidth: .infinity)
         }
         .background(DS.Color.background)
+        .sheet(isPresented: $showingEmail) { EmailAccountView(email: $email) }
+    }
+}
+
+private struct EmailAccountView: View {
+    enum Step { case signIn, create, reset }
+
+    @Environment(AuthenticationViewModel.self) private var auth
+    @Environment(\.dismiss) private var dismiss
+    @Binding var email: String
+    @State private var password = ""
+    @State private var step = Step.signIn
+    @State private var working = false
+    @State private var message: String?
+    @State private var resetSent = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Email address", text: $email)
+                        .textContentType(.emailAddress).keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if step != .reset {
+                        SecureField("Password", text: $password)
+                            .textContentType(step == .create ? .newPassword : .password)
+                            .submitLabel(.go).onSubmit(submit)
+                    }
+                    Button(title, action: submit).disabled(working || resetSent)
+                    if working { ProgressView() }
+                    FormSaveError(message: message)
+                    if resetSent {
+                        Text("If this address can receive a reset link, it will arrive by email.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Section {
+                    if step == .signIn {
+                        Button("Create an Account") { move(to: .create) }
+                        Button("Forgot Password?") { move(to: .reset) }
+                    } else {
+                        Button("Back to Sign In") { move(to: .signIn) }
+                    }
+                }
+                .disabled(working)
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working) } }
+            .interactiveDismissDisabled(working)
+        }
+    }
+
+    private var title: String {
+        switch step {
+        case .signIn: "Sign In with Email"
+        case .create: "Create Account"
+        case .reset: "Send Reset Link"
+        }
+    }
+
+    private func move(to destination: Step) {
+        password = ""
+        message = nil
+        resetSent = false
+        step = destination
+    }
+
+    private func submit() {
+        guard !working, !resetSent else { return }
+        working = true
+        message = nil
+        Task {
+            defer { working = false }
+            do {
+                if step == .reset {
+                    try await auth.sendPasswordReset(email: email)
+                    resetSent = true
+                } else {
+                    try await auth.authenticate(email: email, password: password, create: step == .create)
+                    password = ""
+                    dismiss()
+                }
+            } catch {
+                password = ""
+                message = error.localizedDescription
+            }
+        }
+    }
+}
+
+struct VerifyEmailView: View {
+    let address: String
+    @Environment(AuthenticationViewModel.self) private var auth
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var working = false
+    @State private var error: String?
+    @State private var sent = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.Spacing.lg) {
+                TeamIdentity(name: "Wild Circuits", number: 36611)
+                Text("Verify your email").font(DS.Font.display).accessibilityAddTraits(.isHeader)
+                Text("Open the verification link for \(address), then return here. If the link has expired, request a new one.")
+                    .foregroundStyle(DS.Color.detail)
+                Button("Check Verification") { check(showResult: true) }
+                    .buttonStyle(HubPrimaryAction()).disabled(working)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let wait = max(0, Int(ceil(auth.verificationResendAt.timeIntervalSince(context.date))))
+                    Button(wait > 0 ? "Resend in \(wait)s" : "Send Verification Link") { resend() }
+                        .disabled(working || wait > 0)
+                }
+                Button("Use a Different Email", action: auth.signOut).disabled(working)
+                if working { ProgressView() }
+                if sent { Text("Verification link sent.").foregroundStyle(.secondary) }
+                FormSaveError(message: error)
+            }
+            .frame(maxWidth: 400, alignment: .leading)
+            .padding(DS.Spacing.xxl)
+            .frame(maxWidth: .infinity)
+        }
+        .background(DS.Color.background)
+        .task { check(showResult: false) }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { check(showResult: false) } }
+    }
+
+    private func check(showResult: Bool) {
+        guard !working else { return }
+        working = true
+        error = nil
+        Task {
+            defer { working = false }
+            do {
+                let verified = try await auth.checkEmailVerification()
+                if !verified, showResult {
+                    error = "Verification is still pending. Open the latest email link and check again."
+                }
+            } catch {
+                if showResult { self.error = "Couldn’t check verification. Connect and try again." }
+            }
+        }
+    }
+
+    private func resend() {
+        working = true
+        error = nil
+        sent = false
+        Task {
+            defer { working = false }
+            do {
+                try await auth.sendVerification()
+                sent = true
+            }
+            catch { self.error = error.localizedDescription }
+        }
     }
 }
 
@@ -82,7 +259,7 @@ struct MembershipView: View {
                 } header: {
                     Text("Join your team")
                 } footer: {
-                    Text("Ask a team administrator to invite this Google email and send you the workspace code.")
+                    Text("Ask a team administrator to invite this verified email and send you the workspace code.")
                 }
                 Button("Check Team Access Again") { Task { await auth.refreshMemberships() } }
                     .disabled(auth.checkingMembership || joining)

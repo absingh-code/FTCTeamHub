@@ -77,6 +77,7 @@ struct RobotIssueFormSheet: View {
 struct RobotIssueEditor: View {
     var issue: RobotIssue?
     var match: FTCMatch?
+    var practiceTrial: PracticeTrial?
     @Environment(\.modelContext) private var context
     @Environment(\.teamWorkspace) private var shared
     @Environment(\.dismiss) private var dismiss
@@ -115,6 +116,9 @@ struct RobotIssueEditor: View {
                 }
                 if let label = match?.label ?? issue?.matchLabel {
                     LabeledContent("Related match", value: label)
+                }
+                if practiceTrial != nil || issue?.practiceTrialID != nil {
+                    Label("Linked to a practice trial", systemImage: "stopwatch")
                 }
             }
             Section("Resolution") {
@@ -173,9 +177,11 @@ struct RobotIssueEditor: View {
             issue.resolution = resolution.trimmed
             issue.updated = .now
         } else {
-            context.insert(RobotIssue(title: title.trimmed, detail: detail.trimmed, subsystem: subsystem,
-                                      severity: severity, status: status, owner: owner.trimmed,
-                                      match: match, resolution: resolution.trimmed))
+            let row = RobotIssue(title: title.trimmed, detail: detail.trimmed, subsystem: subsystem,
+                                 severity: severity, status: status, owner: owner.trimmed,
+                                 match: match, resolution: resolution.trimmed)
+            row.practiceTrialID = practiceTrial?.id
+            context.insert(row)
         }
         do {
             try saveWorkspace(context, in: shared)

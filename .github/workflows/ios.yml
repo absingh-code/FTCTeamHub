@@ -63,7 +63,7 @@ jobs:
         run: |
           pnpm --dir firebase install --frozen-lockfile --ignore-scripts
           /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' Resources/Info.plist
-          firebase/node_modules/.bin/firebase emulators:exec --only firestore,auth --project demo-ftcteamhub 'curl -fsS --max-time 8 http://localhost:9099/ && node firebase/seed-native.mjs && bash scripts/test-ios.sh'
+          firebase/node_modules/.bin/firebase emulators:exec --only firestore,auth --project demo-ftcteamhub 'curl -fsS --max-time 8 http://127.0.0.1:9099/ && node firebase/seed-native.mjs && bash scripts/test-ios.sh'
           grep -E 'testNativeClientsShareRecordsAndReplayDurableOutbox.*passed' build/test/xcodebuild-test.log
       - name: Upload simulator screenshots and test log
         if: always()
@@ -73,6 +73,34 @@ jobs:
           path: |
             build/test/xcodebuild-test.log
             build/test/screenshots
+          if-no-files-found: ignore
+
+  film-ipa:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Build the app with on-device vision support
+        env:
+          FTCTEAMHUB_FIREBASE_PLIST_BASE64: ${{ secrets.FTCTEAMHUB_FIREBASE_PLIST_BASE64 }}
+        run: bash scripts/build-unsigned-ipa.sh
+      - name: Upload Xcode 27 unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: FTCTeamHub-xcode27-unsigned-ipa
+          path: |
+            build/release/*.ipa
+            build/release/sha256.txt
+            build/release/commit.txt
+          if-no-files-found: error
+      - name: Upload Xcode 27 build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FTCTeamHub-xcode27-build-log
+          path: build/release/xcodebuild.log
           if-no-files-found: ignore
 
   firebase:

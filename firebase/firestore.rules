@@ -1,18 +1,18 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function google() {
+    function verifiedAccount() {
       return request.auth != null
-        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.firebase.sign_in_provider in ['google.com', 'password']
         && request.auth.token.email_verified == true
         && request.auth.token.email is string;
     }
-    function own(uid) { return google() && request.auth.uid == uid; }
+    function own(uid) { return verifiedAccount() && request.auth.uid == uid; }
     function memberPath(team, uid) {
       return /databases/$(database)/documents/workspaces/$(team)/members/$(uid);
     }
     function member(team) {
-      return google() && get(memberPath(team, request.auth.uid)).data.active == true;
+      return verifiedAccount() && get(memberPath(team, request.auth.uid)).data.active == true;
     }
     function role(team) { return get(memberPath(team, request.auth.uid)).data.role; }
     function writer(team) { return member(team) && role(team) in ['admin', 'mentor', 'member', 'scout']; }
@@ -38,17 +38,17 @@ service cloud.firestore {
         && getAfter(indexPath(team, uid)).data.joinedAt == request.time;
     }
     function message(data) {
-      return data.keys().hasOnly(['sender', 'text', 'createdAt', 'link'])
-        && data.sender == request.auth.uid && data.createdAt == request.time
+      return data.sender == request.auth.uid && data.createdAt == request.time
         && shortText(data.text, 1, 4000)
         && (!('link' in data) || (shortText(data.link, 9, 500) && data.link.matches('https://[^ ]+')));
     }
     function uuid(value) { return value is string && value.matches('[A-F0-9-]{36}'); }
     function recordKind(kind) {
       return kind in ['task', 'note', 'idea', 'inventory', 'teamEvent', 'matchReport',
-                      'pitReport', 'scoutAssignment', 'issue', 'checklistTemplate', 'checklistRun', 'matchPlan'];
+                      'pitReport', 'scoutAssignment', 'issue', 'checklistTemplate', 'checklistRun', 'matchPlan',
+                      'practiceSession', 'practiceTrial', 'shortlist', 'scrimmage', 'scrimmageRound'];
     }
-    function attributed(kind) { return kind in ['note', 'idea', 'matchReport', 'pitReport', 'scoutAssignment']; }
+    function attributed(kind) { return kind in ['note', 'idea', 'matchReport', 'pitReport', 'scoutAssignment', 'practiceTrial']; }
     function assigned(team, data) {
       return !('assignedToID' in data) || (data.assignedToID is string
         && (get(memberPath(team, data.assignedToID)).data.active == true
@@ -63,6 +63,38 @@ service cloud.firestore {
     }
     function count(data, key) {
       return !(key in data) || (data[key] is int && data[key] >= 0 && data[key] <= 999);
+    }
+    function teamAt(teams, index) {
+      return teams.size() <= index || (teams[index] is int && teams[index] > 0 && teams[index] <= 999999);
+    }
+    function shortlistTeams(teams) {
+      return teams is list && teams.size() <= 10 && teams.toSet().size() == teams.size()
+        && teamAt(teams, 0) && teamAt(teams, 1) && teamAt(teams, 2) && teamAt(teams, 3) && teamAt(teams, 4)
+        && teamAt(teams, 5) && teamAt(teams, 6) && teamAt(teams, 7) && teamAt(teams, 8) && teamAt(teams, 9);
+    }
+    function scrimmageMember(team, data, key) {
+      return !(key in data) || (shortText(data[key], 1, 128)
+        && get(memberPath(team, data[key])).data.active == true);
+    }
+    function internalScore(data, key) {
+      return !(key in data) || (data[key] is int && data[key] >= 0 && data[key] <= 9999);
+    }
+    function matchLogistics(team, data) {
+      let keys = ['field', 'queueTime', 'logisticsEditor', 'logisticsUpdated'];
+      let before = resource == null ? {} : resource.data.data;
+      return (!('field' in data) || shortText(data.field, 1, 120))
+        && (!('queueTime' in data) || data.queueTime is number)
+        && (!data.diff(before).affectedKeys().hasAny(keys)
+          || (coordinator(team) && data.logisticsEditor == request.auth.uid && data.logisticsUpdated is number));
+    }
+    function seasonFields(data) {
+      return data.keys().hasOnly(['active', 'previous', 'actor', 'updatedAt'])
+        && data.active is int && data.previous is int && data.active == data.previous + 1
+        && data.previous >= 2026 && data.active <= 2100
+        && data.actor == request.auth.uid && data.updatedAt == request.time;
+    }
+    function hasSeasonHistory(team, data) {
+      return getAfter(/databases/$(database)/documents/workspaces/$(team)/seasonHistory/$(string(data.active))).data == data;
     }
     function recordFields(team, kind, key, data, author) {
       return kind == 'task' ? (uuid(key) && data.id == key && shortText(data.title, 1, 300)
@@ -90,6 +122,7 @@ service cloud.firestore {
           && shortText(data.reliability, 1, 4000))
         : kind == 'scoutAssignment' ? (matchIdentity(data, key, author))
         : kind == 'issue' ? (uuid(key) && data.id == key && shortText(data.title, 1, 300)
+          && (!('practiceTrialID' in data) || uuid(data.practiceTrialID))
           && data.status in ['Open', 'In Progress', 'Ready to Verify', 'Resolved']
           && data.severity in ['Low', 'Normal', 'High', 'Critical']
           && (data.status != 'Resolved' || shortText(data.resolution, 1, 10000)))
@@ -103,7 +136,37 @@ service cloud.firestore {
             && (data.completedBy == request.auth.uid
               || (resource != null && resource.data.data.get('completedBy', '') == data.completedBy
                 && resource.data.data.get('completed', 0) == data.completed)))))
-        : kind == 'matchPlan' ? (data.matchKey == key && shortText(data.strategy, 0, 20000))
+        : kind == 'matchPlan' ? (data.matchKey == key && shortText(data.strategy, 0, 20000) && matchLogistics(team, data))
+        : kind == 'practiceSession' ? (uuid(key) && data.id == key
+          && data.keys().hasOnly(['id', 'season', 'title', 'robotRevision', 'conditions', 'targetPercent', 'created', 'readyBy', 'readyAt'])
+          && data.season is int && data.season >= 2019 && data.season <= 2100
+          && shortText(data.title, 1, 160) && shortText(data.robotRevision, 1, 100)
+          && shortText(data.conditions, 0, 1200) && data.created is number
+          && data.targetPercent is int && data.targetPercent >= 1 && data.targetPercent <= 100
+          && (!('readyBy' in data) || (coordinator(team) && data.readyBy == request.auth.uid && data.readyAt is number)))
+        : kind == 'practiceTrial' ? (uuid(key) && data.id == key && uuid(data.sessionID)
+          && data.keys().hasOnly(['id', 'sessionID', 'outcome', 'duration', 'note', 'author', 'created'])
+          && data.author == author && data.created is number && shortText(data.note, 0, 600)
+          && data.outcome in ['Success', 'Miss', 'Incomplete']
+          && (!('duration' in data) || (data.duration is number && data.duration >= 0 && data.duration <= 3600))
+          && get(recordPath(team, 'practiceSession:' + data.sessionID)).data.deleted == false)
+        : kind == 'shortlist' ? (coordinator(team) && data.eventID == key && key.matches('[0-9]{4}:[A-Z0-9_-]{1,64}')
+          && data.keys().hasOnly(['eventID', 'teams', 'previous', 'updated', 'editor'])
+          && data.editor == request.auth.uid && data.updated is number
+          && shortlistTeams(data.teams) && shortlistTeams(data.previous))
+        : kind == 'scrimmage' ? (coordinator(team) && uuid(key) && data.id == key
+          && data.keys().hasOnly(['id', 'season', 'name', 'venue', 'starts'])
+          && data.season is int && data.season >= 2019 && data.season <= 2100
+          && shortText(data.name, 1, 160) && shortText(data.venue, 0, 200) && data.starts is number)
+        : kind == 'scrimmageRound' ? (coordinator(team) && uuid(key) && data.id == key && uuid(data.scrimmageID)
+          && data.keys().hasOnly(['id', 'scrimmageID', 'number', 'scheduled', 'red', 'blue', 'scoutID', 'driveLeadID', 'status', 'redScore', 'blueScore'])
+          && data.number is int && data.number >= 1 && data.number <= 999 && data.scheduled is number
+          && shortlistTeams(data.red) && shortlistTeams(data.blue)
+          && data.red.toSet().intersection(data.blue.toSet()).size() == 0
+          && scrimmageMember(team, data, 'scoutID') && scrimmageMember(team, data, 'driveLeadID')
+          && data.status in ['Planned', 'On deck', 'Complete'] && internalScore(data, 'redScore') && internalScore(data, 'blueScore')
+          && (data.status != 'Complete' || ('redScore' in data && 'blueScore' in data))
+          && get(recordPath(team, 'scrimmage:' + data.scrimmageID)).data.deleted == false)
         : false;
     }
     function record(team, id) {
@@ -135,8 +198,32 @@ service cloud.firestore {
         && getAfter(memberPath(team, uid)).data.active == true
         && getAfter(memberPath(team, uid)).data.joinedAt == request.time;
     }
+    match /workspaceUsers/{uid}/watchlists/{team}/teams/{number} {
+      allow read: if own(uid) && member(team);
+      allow create, update: if own(uid) && member(team)
+        && number.matches('[1-9][0-9]{0,5}')
+        && request.resource.data.keys().hasOnly(['name', 'region', 'active', 'operation', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 160
+        && (!('region' in request.resource.data) || shortText(request.resource.data.region, 0, 160))
+        && request.resource.data.active is bool && uuid(request.resource.data.operation)
+        && request.resource.data.updatedAt == request.time;
+    }
     match /workspaces/{team} {
       allow get: if member(team);
+      match /settings/season {
+        allow get: if member(team);
+        allow create: if coordinator(team) && seasonFields(request.resource.data)
+          && request.resource.data.previous == 2026 && hasSeasonHistory(team, request.resource.data);
+        allow update: if coordinator(team) && seasonFields(request.resource.data)
+          && request.resource.data.previous == resource.data.active && hasSeasonHistory(team, request.resource.data);
+      }
+      match /seasonHistory/{year} {
+        allow read: if coordinator(team);
+        allow create: if coordinator(team) && seasonFields(request.resource.data)
+          && year == string(request.resource.data.active)
+          && getAfter(/databases/$(database)/documents/workspaces/$(team)/settings/season).data == request.resource.data;
+      }
       match /members/{uid} {
         allow get: if own(uid) || member(team);
         allow list: if member(team);
@@ -147,12 +234,12 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']));
       }
       match /invites/{address} {
-        allow get: if google() && (address == email() || coordinator(team));
+        allow get: if verifiedAccount() && (address == email() || coordinator(team));
         allow create, update: if coordinator(team)
           && request.resource.data.keys().hasOnly(['role', 'active', 'invitedBy', 'invitedAt'])
           && request.resource.data.active == true && invitationRole(request.resource.data.role)
           && request.resource.data.invitedBy == request.auth.uid && request.resource.data.invitedAt == request.time;
-        allow update: if google() && address == email()
+        allow update: if verifiedAccount() && address == email()
           && resource.data.active == true && request.resource.data.active == false
           && request.resource.data.acceptedBy == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'acceptedBy'])
@@ -161,21 +248,56 @@ service cloud.firestore {
       }
       match /messages/{id} {
         allow read: if member(team);
-        allow create: if writer(team) && uuid(id) && message(request.resource.data);
+        allow create: if writer(team) && uuid(id) && message(request.resource.data)
+          && request.resource.data.keys().hasOnly(['sender', 'text', 'createdAt', 'link']);
       }
       match /announcements/{id} {
         allow read: if member(team);
-        allow create: if coordinator(team) && uuid(id) && message(request.resource.data);
+        allow create: if coordinator(team) && uuid(id) && message(request.resource.data)
+          && request.resource.data.keys().hasOnly(['sender', 'text', 'createdAt', 'link', 'eventID', 'requiresAcknowledgement'])
+          && (!('eventID' in request.resource.data) || request.resource.data.eventID.matches('[0-9]{4}:[A-Z0-9_-]{1,64}'))
+          && (!('requiresAcknowledgement' in request.resource.data) || request.resource.data.requiresAcknowledgement == true);
+        match /acknowledgements/{uid} {
+          allow get: if member(team) && (own(uid) || coordinator(team));
+          allow list: if coordinator(team);
+          allow create: if member(team) && own(uid)
+            && get(/databases/$(database)/documents/workspaces/$(team)/announcements/$(id)).data.requiresAcknowledgement == true
+            && request.resource.data.keys().hasOnly(['createdAt']) && request.resource.data.createdAt == request.time;
+        }
+      }
+      match /messageReports/{id} {
+        allow get: if member(team) && (coordinator(team) || (id.split(':').size() == 2 && id.split(':')[1] == request.auth.uid));
+        allow list: if coordinator(team);
+        allow create: if member(team)
+          && request.resource.data.keys().hasOnly(['messageID', 'reporter', 'reason', 'status', 'createdAt'])
+          && request.resource.data.reporter == request.auth.uid && request.resource.data.status == 'open'
+          && uuid(request.resource.data.messageID) && id == request.resource.data.messageID + ':' + request.auth.uid
+          && request.resource.data.reason in ['Harassment or bullying', 'Private information', 'Safety concern', 'Other concern']
+          && request.resource.data.createdAt == request.time
+          && get(/databases/$(database)/documents/workspaces/$(team)/messages/$(request.resource.data.messageID)).data.sender != request.auth.uid;
+        allow update: if coordinator(team) && resource.data.status == 'open' && request.resource.data.status == 'reviewed'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewedAt', 'reviewNote'])
+          && request.resource.data.reviewedBy == request.auth.uid && request.resource.data.reviewedAt == request.time
+          && shortText(request.resource.data.reviewNote, 1, 1000);
       }
       match /records/{id} {
         allow read: if member(team);
         allow create: if writer(team) && record(team, id)
           && request.resource.data.prior == '' && request.resource.data.deleted == false
+          && (request.resource.data.kind != 'shortlist' || request.resource.data.data.previous.size() == 0)
           && (request.resource.data.kind != 'inventory' || pairedStockChange(team, id, request.resource.data, 0));
         allow update: if writer(team) && record(team, id)
           && request.resource.data.prior == resource.data.revision
           && request.resource.data.revision != resource.data.revision
           && request.resource.data.kind == resource.data.kind
+          && (resource.data.kind != 'scrimmageRound' || request.resource.data.data.scrimmageID == resource.data.data.scrimmageID)
+          && (resource.data.kind != 'shortlist' || (request.resource.data.deleted == false
+            && request.resource.data.data.previous == resource.data.data.teams))
+          && (resource.data.kind != 'practiceSession' || (coordinator(team)
+            && request.resource.data.deleted == false
+            && request.resource.data.data.diff(resource.data.data).affectedKeys().hasOnly(['readyBy', 'readyAt'])))
+          && (resource.data.kind != 'practiceTrial' || (request.resource.data.data.sessionID == resource.data.data.sessionID
+            && request.resource.data.data.created == resource.data.data.created))
           && (resource.data.kind != 'inventory' || stockQuantity(resource.data) == stockQuantity(request.resource.data)
             || pairedStockChange(team, id, request.resource.data, stockQuantity(resource.data)))
           && (!attributed(resource.data.kind) || request.resource.data.author == resource.data.author);

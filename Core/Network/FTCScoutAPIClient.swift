@@ -9,6 +9,9 @@ struct ScoutFeed<Value: Sendable>: Sendable {
     var isStale: Bool { fallback || Date.now.timeIntervalSince(fetchedAt) > 300 }
 }
 
+extension ScoutFeed: Decodable where Value: Decodable {}
+extension ScoutFeed: Encodable where Value: Encodable {}
+
 enum ScoutAPIError: LocalizedError {
     case unavailable
     case response(Int)
@@ -60,6 +63,25 @@ actor FTCScoutAPIClient {
     private struct EventQuery: Decodable {
         let eventByCode: FTCEvent?
     }
+
+    private struct TeamSearchQuery: Decodable {
+        struct Team: Decodable {
+            struct Location: Decodable { let city: String?; let state: String?; let country: String? }
+            let number: Int
+            let name: String
+            let rookieYear: Int?
+            let website: String?
+            let location: Location?
+
+            var normalized: FTCTeam {
+                FTCTeam(number: number, name: name, city: location?.city, state: location?.state,
+                        country: location?.country, rookieYear: rookieYear, website: website)
+            }
+        }
+
+        let teamsSearch: [Team]
+    }
+    private struct EventSearchQuery: Decodable { let eventsSearch: [FTCEvent] }
 
     init(session: URLSession = .shared, cacheDirectory: URL? = FileManager.default.urls(
          for: .cachesDirectory, in: .userDomainMask
@@ -139,6 +161,40 @@ actor FTCScoutAPIClient {
 
     func team(number: Int) async throws -> ScoutFeed<FTCTeam> {
         try await decoded("team:\(number)", URLRequest(url: Self.restURL("teams", String(number))))
+    }
+
+    func searchTeams(_ query: String) async throws -> ScoutFeed<[FTCTeam]> {
+        let request = try graphRequest(query: """
+            query SearchTeams($text: String!) {
+              teamsSearch(searchText: $text, limit: 25) { number name rookieYear website location { city state country } }
+            }
+            """, variables: ["text": query])
+        return try await load("team-search:\(query.lowercased())", request, refresh: false) { data in
+            let result = try JSONDecoder().decode(GraphQL<TeamSearchQuery>.self, from: data)
+            guard result.errors?.isEmpty != false, let rows = result.data?.teamsSearch else { throw ScoutAPIError.badData }
+            return rows.prefix(25).map(\.normalized)
+        }
+    }
+
+    func searchEvents(_ query: String, season: Int) async throws -> ScoutFeed<[FTCEvent]> {
+        let request = try graphRequest(query: """
+            query SearchEvents($text: String!, $year: Int!) {
+              eventsSearch(season: $year, searchText: $text, limit: 25) {
+                season code name start end timezone location { venue city state }
+              }
+            }
+            """, variables: ["text": query, "year": season])
+        return try await load("event-search:\(season):\(query.lowercased())", request, refresh: false) { data in
+            let result = try JSONDecoder().decode(GraphQL<EventSearchQuery>.self, from: data)
+            guard result.errors?.isEmpty != false, let rows = result.data?.eventsSearch else { throw ScoutAPIError.badData }
+            let terms = query.split(whereSeparator: \.isWhitespace)
+            let matches = rows.filter { event in
+                guard event.season == season else { return false }
+                let description = [event.name, event.code, event.venueLabel ?? ""].joined(separator: " ")
+                return terms.allSatisfy { description.localizedCaseInsensitiveContains(String($0)) }
+            }
+            return Array(matches.prefix(25))
+        }
     }
 
     func teamEvents(number: Int, season: Int) async throws -> ScoutFeed<[FTCParticipation]> {

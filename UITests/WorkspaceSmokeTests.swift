@@ -13,7 +13,8 @@ final class WorkspaceSmokeTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Appearance"].exists)
         capture("Settings-light", from: app)
-        app.tabBars.buttons["Work"].tap()
+        app.tabBars.buttons["Hub"].tap()
+        app.staticTexts["Work"].tap()
         XCTAssertTrue(app.staticTexts["Pack the spare controller"].waitForExistence(timeout: 10))
         capture("Tasks-light", from: app)
     }
@@ -24,7 +25,76 @@ final class WorkspaceSmokeTests: XCTestCase {
         app.launchArguments = ["--ui-testing-login", "-appearance", "Light"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Team Hub"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Continue with Email"].exists)
         capture("Sign-in-light", from: app)
+        app.buttons["Continue with Email"].tap()
+        XCTAssertTrue(app.textFields["Email address"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.secureTextFields["Password"].exists)
+        capture("Email-sign-in-light", from: app)
+    }
+
+    @MainActor
+    func testSignInAtAccessibilityTextSize() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing-login", "-appearance", "Dark",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Team Hub"].waitForExistence(timeout: 10))
+        let email = app.buttons["Continue with Email"]
+        if !email.isHittable { app.swipeUp() }
+        XCTAssertTrue(email.isHittable)
+        capture("Sign-in-accessibility-dark", from: app)
+    }
+
+    @MainActor
+    func testOpenBriefAndUndoWatchlistRemoval() {
+        let app = launchWorkspace(appearance: "Dark")
+        let nextMatch = app.buttons["Open Match"]
+        XCTAssertTrue(nextMatch.waitForExistence(timeout: 8))
+        capture("Home-dark", from: app)
+        nextMatch.tap()
+        XCTAssertTrue(app.navigationBars["Match Day Brief"].waitForExistence(timeout: 8))
+        capture("Match-day-brief-dark", from: app)
+        app.tabBars.buttons["Teams"].tap()
+        let save = app.buttons["Save team 36611"]
+        XCTAssertTrue(save.waitForExistence(timeout: 8))
+        save.tap()
+        let remove = app.buttons["Remove saved team 36611"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 8))
+        remove.tap()
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(remove.waitForExistence(timeout: 8))
+        capture("Teams-watchlist-dark", from: app)
+    }
+
+    @MainActor
+    func testPracticeLabCountsCompletedTrials() {
+        let app = launchWorkspace(appearance: "Dark")
+        app.tabBars.buttons["Hub"].tap()
+        app.staticTexts["Practice Lab"].tap()
+        app.buttons["New Practice Session"].tap()
+        let title = "Autonomous repeatability"
+        let objective = app.textFields["Test objective"]
+        XCTAssertTrue(objective.waitForExistence(timeout: 8))
+        objective.tap()
+        objective.typeText(title)
+        let revision = app.textFields["Robot revision"]
+        revision.tap()
+        revision.typeText("Rev B")
+        app.navigationBars.buttons["Save"].tap()
+        let session = app.staticTexts[title]
+        XCTAssertTrue(session.waitForExistence(timeout: 8))
+        session.tap()
+        for title in ["Record Success", "Record Miss", "Record Incomplete"] {
+            let attempt = app.buttons[title]
+            for _ in 0..<3 where !attempt.isHittable { app.swipeUp() }
+            XCTAssertTrue(attempt.isHittable)
+            attempt.tap()
+        }
+        let summary = app.staticTexts["Successful trials, 1 of 2"]
+        for _ in 0..<3 where !summary.isHittable { app.swipeDown() }
+        XCTAssertTrue(summary.waitForExistence(timeout: 8))
+        capture("Practice-results-dark", from: app)
     }
 
     @MainActor
@@ -47,7 +117,9 @@ final class WorkspaceSmokeTests: XCTestCase {
     @MainActor
     func testReportAndResolveRobotIssue() {
         let app = launchWorkspace(appearance: "Dark")
-        app.buttons["Report a Robot Issue"].tap()
+        let quickIssue = app.buttons["Report a Robot Issue"]
+        for _ in 0..<3 where !quickIssue.isHittable { app.swipeUp() }
+        quickIssue.tap()
         XCTAssertTrue(app.navigationBars["New Robot Issue"].waitForExistence(timeout: 8))
         let title = "Check connector " + String(UUID().uuidString.prefix(4))
         let titleField = app.textFields["Title"]
@@ -55,9 +127,10 @@ final class WorkspaceSmokeTests: XCTestCase {
         titleField.tap()
         titleField.typeText(title)
         app.navigationBars.buttons["Save"].tap()
-        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 8))
 
-        app.tabBars.buttons["Pit"].tap()
+        app.tabBars.buttons["Hub"].tap()
+        app.staticTexts["Pit"].tap()
         app.staticTexts["Robot Issues"].tap()
         let saved = app.staticTexts[title]
         XCTAssertTrue(saved.waitForExistence(timeout: 8))
@@ -80,7 +153,8 @@ final class WorkspaceSmokeTests: XCTestCase {
     @MainActor
     func testCompleteReadinessRun() {
         let app = launchWorkspace(appearance: "Dark")
-        app.tabBars.buttons["Pit"].tap()
+        app.tabBars.buttons["Hub"].tap()
+        app.staticTexts["Pit"].tap()
         app.staticTexts["Readiness Checklists"].tap()
         XCTAssertTrue(app.navigationBars["Readiness"].waitForExistence(timeout: 8))
         app.buttons["Pre-match"].tap()
@@ -105,7 +179,7 @@ final class WorkspaceSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing-workspace", "-appearance", appearance]
         app.launch()
-        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
         return app
     }
 

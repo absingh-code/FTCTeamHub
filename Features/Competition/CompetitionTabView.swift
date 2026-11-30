@@ -2,50 +2,62 @@ import SwiftUI
 
 struct CompetitionTabView: View {
     @Environment(CompetitionWorkspace.self) private var workspace
+    @Environment(\.savedTeams) private var saved
+    @Environment(\.teamWorkspace) private var shared
     @State private var section = SectionKind.schedule
     @State private var search = ""
     @State private var oursOnly = false
+    @State private var savedOnly = false
     @State private var qualificationsOnly = false
 
     enum SectionKind: String, CaseIterable {
         case schedule = "Schedule"
-        case teams = "Teams"
         case standings = "Rankings"
+        case teams = "Teams"
+        case results = "Results"
     }
 
     var body: some View {
         @Bindable var workspace = workspace
         NavigationStack {
             List {
-                Section("Competition") {
+                Section {
                     if workspace.connection == .offline {
                         Label("Offline", systemImage: "wifi.slash").font(.footnote).foregroundStyle(.secondary)
                     }
                     Picker("Season", selection: $workspace.season) {
-                        ForEach(CompetitionWorkspace.seasons, id: \.self) { year in
+                        ForEach(workspace.seasons, id: \.self) { year in
                             Text(year == 2026 ? "2026–27 · BIOBUZZ" : "\(String(year))–\(String(year + 1))").tag(year)
                         }
                     }
-                    if let events = workspace.events?.value, !events.isEmpty {
-                        NavigationLink {
-                            EventSelectionView(events: events)
-                        } label: {
+                    if workspace.selected != nil {
+                        if let active = workspace.selected {
                             VStack(alignment: .leading, spacing: DS.Spacing.xs) {
-                                Text(workspace.selected?.name ?? "Choose Event")
-                                if let event = workspace.selected {
-                                    Text([event.dateLabel, event.venueLabel].compactMap { $0 }.joined(separator: " · "))
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                }
+                                Text(active.name).font(DS.Font.title)
+                                if let venue = active.venueLabel { Text(venue).font(.footnote).foregroundStyle(DS.Color.detail) }
+                            }
+                            .padding(.vertical, DS.Spacing.sm)
+                            if let retrieved = workspace.detail?.matches {
+                                Label(retrieved.fallback ? "Cached schedule" : "Schedule updated",
+                                      systemImage: retrieved.fallback ? "clock.arrow.circlepath" : "clock")
+                                    .font(.footnote)
                             }
                         }
-                    } else if workspace.loadingEvents {
+                    }
+                    if !workspace.loadingEvents || workspace.selected != nil {
+                        NavigationLink {
+                            EventSelectionView(events: workspace.events?.value ?? [])
+                        } label: {
+                            Label("Find or Switch Event", systemImage: "calendar")
+                        }
+                    }
+                    if workspace.loadingEvents && workspace.selected == nil {
                         ProgressView("Loading team events")
                     } else if let error = workspace.eventError {
                         DataNotice(title: "Events unavailable", detail: error, icon: "wifi.exclamationmark") {
                             Task { await workspace.loadEvents(refresh: true) }
                         }
-                    } else if workspace.events != nil {
+                    } else if workspace.events?.value.isEmpty == true && workspace.selected == nil {
                         DataNotice(title: "No events for this season", detail: "Choose another season to see where Wild Circuits competed.", icon: "calendar")
                     }
                 }
@@ -61,6 +73,14 @@ struct CompetitionTabView: View {
                                 Label("Official FIRST Event", systemImage: "arrow.up.right.square")
                             }
                         }
+                    }
+                    if shared != nil, section == .schedule {
+                        NavigationLink {
+                            List {
+                                OfflineEventPacketSection(event: event, directory: workspace.detail?.directory ?? TeamDirectory(names: [:]))
+                            }
+                            .navigationTitle("Event Packet")
+                        } label: { Label("Offline Event Packet", systemImage: "arrow.down.circle") }
                     }
 
                     if let detail = workspace.detail {
@@ -83,9 +103,11 @@ struct CompetitionTabView: View {
                     }
                 }
             }
-            .navigationTitle("Compete")
+            .navigationTitle("Events")
             .listStyle(.insetGrouped)
-            .searchable(text: $search, prompt: section == .schedule ? "Match or team number" : "Team name or number")
+            .scrollContentBackground(.hidden)
+            .background(DS.Color.background)
+            .searchable(text: $search, prompt: section == .schedule || section == .results ? "Match or team number" : "Team name or number")
             .refreshable {
                 await workspace.loadEvents(refresh: true)
                 await workspace.loadSelected(refresh: true)
@@ -96,9 +118,10 @@ struct CompetitionTabView: View {
     @ViewBuilder
     private func eventContent(_ event: FTCEvent, detail: CompetitionWorkspace.EventDetail) -> some View {
         switch section {
-        case .schedule:
+        case .schedule, .results:
             Section {
-                Toggle("Wild Circuits matches", isOn: $oursOnly)
+                Toggle("Our team only", isOn: $oursOnly)
+                Toggle("Saved teams only", isOn: $savedOnly)
                 Toggle("Qualifications only", isOn: $qualificationsOnly)
             }
             Section("Matches") {
@@ -108,6 +131,8 @@ struct CompetitionTabView: View {
                 if let matches = detail.matches?.value {
                     let filtered = matches.filter { match in
                         (!oursOnly || match.teamNumbers.contains(workspace.teamNumber)) &&
+                        (!savedOnly || match.teamNumbers.contains { saved?.contains($0) == true }) &&
+                        (section != .results || match.isPlayed) &&
                         (!qualificationsOnly || match.isQualification) &&
                         (search.trimmed.isEmpty || match.label.localizedCaseInsensitiveContains(search.trimmed) ||
                          match.teamNumbers.contains { String($0).contains(search.trimmed) })
@@ -121,7 +146,8 @@ struct CompetitionTabView: View {
                         NavigationLink {
                             MatchDetailView(event: event, match: match, directory: detail.directory)
                         } label: {
-                            MatchRow(match: match, zone: event.zone)
+                            MatchRow(match: match, zone: event.zone, ourTeam: workspace.teamNumber,
+                                     highlightNext: match.key.id == workspace.upcomingMatch?.key.id)
                         }
                     }
                 }
@@ -159,17 +185,24 @@ struct CompetitionTabView: View {
                                icon: "person.2")
                 }
                 ForEach(displayed, id: \.self) { number in
-                    NavigationLink {
-                        TeamProfileView(number: number, event: event, directory: detail.directory,
-                                        stats: standings[number], matches: detail.matches?.value ?? [])
-                    } label: {
-                        VStack(alignment: .leading, spacing: DS.Spacing.xs) {
-                            Text(detail.directory.label(number))
-                            if section == .standings {
-                                Text(standings[number]?.standingRank.map { "Rank \($0)" } ?? "Rank pending")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                    HStack {
+                        NavigationLink {
+                            TeamProfileView(number: number, event: event, directory: detail.directory,
+                                            stats: standings[number], matches: detail.matches?.value ?? [])
+                        } label: {
+                            VStack(alignment: .leading, spacing: DS.Spacing.xs) {
+                                Text(detail.directory.label(number))
+                                if number == workspace.teamNumber { Label("Our team", systemImage: "flag.fill").font(.caption) }
+                                if section == .standings {
+                                    Text(standings[number]?.standingRank.map { "Rank \($0)" } ?? "Rank pending")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
+                        }
+                        if section == .teams {
+                            Spacer()
+                            BookmarkTeamButton(team: SavedTeam(number: number, name: detail.directory.names[number] ?? "Team \(number)", region: nil))
                         }
                     }
                 }
@@ -183,40 +216,78 @@ private struct EventSelectionView: View {
     @Environment(CompetitionWorkspace.self) private var workspace
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
+    @State private var remote: [FTCEvent] = []
+    @State private var searching = false
+    @State private var searchError = false
 
     var body: some View {
         let term = search.trimmed
-        let shown = events.filter {
-            term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) || $0.code.localizedCaseInsensitiveContains(term)
-        }
-        List(shown) { event in
-            Button {
-                workspace.choose(event)
-                dismiss()
-            } label: {
+        let visible = (workspace.followed + events + remote).reduce(into: [String: FTCEvent]()) { $0[$1.id] = $1 }
+        let shown = visible.values.filter {
+            $0.season == workspace.season && (term.isEmpty || remote.contains($0) ||
+               [$0.name, $0.code, $0.dateLabel ?? "", $0.venueLabel ?? ""].contains { $0.localizedCaseInsensitiveContains(term) })
+        }.sorted { ($0.firstDay ?? "", $0.code) > ($1.firstDay ?? "", $1.code) }
+        List {
+            if searching { ProgressView("Searching events") }
+            if searchError { Text("FTCScout is unavailable. Showing downloaded events.").foregroundStyle(.secondary) }
+            if shown.isEmpty && !searching { ContentUnavailableView.search(text: search) }
+            ForEach(shown) { event in
                 HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: DS.Spacing.xs) {
-                        Text(event.name).foregroundStyle(.primary)
-                        if let label = event.dateLabel {
-                            Text(label).font(.footnote).foregroundStyle(.secondary)
+                    Button {
+                        workspace.choose(event)
+                        dismiss()
+                    } label: {
+                        VStack(alignment: .leading, spacing: DS.Spacing.xs) {
+                            Text(event.name).foregroundStyle(.primary)
+                            if let label = event.dateLabel {
+                                Text(label).font(.footnote).foregroundStyle(.secondary)
+                            }
                         }
                     }
+                    .buttonStyle(.borderless)
                     Spacer()
                     if event.id == workspace.selected?.id {
                         Image(systemName: "checkmark.circle.fill").accessibilityLabel("Selected")
                     }
+                    let followed = workspace.followed.contains { $0.id == event.id }
+                    Button {
+                        workspace.toggleFollow(event)
+                    } label: {
+                        Image(systemName: followed ? "bookmark.fill" : "bookmark").frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(followed ? "Unfollow \(event.name)" : "Follow \(event.name)")
                 }
             }
         }
-        .overlay { if shown.isEmpty { ContentUnavailableView.search(text: search) } }
-        .navigationTitle("Team Events")
-        .searchable(text: $search, prompt: "Event name or code")
+        .navigationTitle("Find Events")
+        .searchable(text: $search, prompt: "Event name, code or region")
+        .task(id: term) {
+            remote = []
+            searchError = false
+            searching = false
+            guard term.count >= 2 else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(280))
+                try Task.checkCancellation()
+                searching = true
+                let found = try await FTCScoutAPIClient.shared.searchEvents(term, season: workspace.season)
+                guard !Task.isCancelled else { return }
+                remote = found.value
+                searching = false
+            } catch {
+                if !Task.isCancelled { searchError = true; searching = false }
+            }
+        }
     }
 }
 
 struct MatchRow: View {
     let match: FTCMatch
     let zone: TimeZone
+    var ourTeam: Int? = nil
+    var highlightNext = false
+    @Environment(\.savedTeams) private var saved
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.sm) {
@@ -225,6 +296,9 @@ struct MatchRow: View {
                 Spacer()
                 if match.isPlayed {
                     Text("Final").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                } else if highlightNext {
+                    Label("Next", systemImage: "arrow.right.circle.fill").font(.footnote.weight(.semibold))
+                        .foregroundStyle(DS.Color.accent)
                 }
             }
             ForEach(["Red", "Blue"], id: \.self) { alliance in
@@ -233,8 +307,20 @@ struct MatchRow: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(alliance).font(.caption.weight(.semibold))
                             .foregroundStyle(alliance == "Red" ? Color.red : Color.blue)
-                        Text(entries.map { "#\($0.teamNumber)" }.joined(separator: " · "))
-                            .font(.subheadline.monospacedDigit())
+                        VStack(alignment: .leading, spacing: DS.Spacing.xs) {
+                            ForEach(entries, id: \.teamNumber) { entry in
+                                if entry.teamNumber == ourTeam {
+                                    Label("#\(String(entry.teamNumber))", systemImage: "flag.fill")
+                                        .accessibilityLabel("Our team \(String(entry.teamNumber))")
+                                } else if saved?.contains(entry.teamNumber) == true {
+                                    Label("#\(String(entry.teamNumber))", systemImage: "bookmark.fill")
+                                        .accessibilityLabel("Saved team \(String(entry.teamNumber))")
+                                } else {
+                                    Text("#\(String(entry.teamNumber))")
+                                }
+                            }
+                        }
+                        .font(.subheadline.monospacedDigit())
                         Spacer(minLength: 4)
                         if match.isPlayed {
                             let score = alliance == "Red" ? match.scores?.red?.totalPoints : match.scores?.blue?.totalPoints

@@ -18,6 +18,8 @@ struct WorkspaceMessage: Identifiable, Equatable {
     let link: String?
     let date: Date
     var delivery: Delivery = .sent
+    var eventID: String?
+    var requiresAcknowledgement = false
 
     enum Delivery: Equatable { case sending, sent, failed }
 }
@@ -40,6 +42,8 @@ struct PendingWorkspaceWrite: Identifiable, Codable {
     let link: String?
     let announcement: Bool
     var failure: String?
+    var eventID: String?
+    var requiresAcknowledgement: Bool?
 
     var collection: String { record != nil ? "records" : announcement ? "announcements" : "messages" }
     var documentID: String { record?.id ?? id }
@@ -53,6 +57,9 @@ final class SharedWorkspace {
     let uid: String
     let tenant: DocumentReference
     let container: ModelContainer
+    let watchlist: SavedTeamsStore
+    let privateFolder: URL
+    @ObservationIgnored private(set) lazy var film = FilmLibrary(privateFolder: privateFolder)
 
     private(set) var members: [AppUser] = []
     private(set) var announcements: [WorkspaceMessage] = []
@@ -61,6 +68,7 @@ final class SharedWorkspace {
     private(set) var chatError: String?
     private(set) var online = false
     private(set) var recordsReady = false
+    private(set) var activeSeason: Int?
     private(set) var historyAvailable = false
     private(set) var loadingHistory = false
     private(set) var messagesReady = false
@@ -72,6 +80,7 @@ final class SharedWorkspace {
     private let db: Firestore
     private let queueURL: URL
     private let composerURL: URL
+    private let snapshotURL: URL
     private var revisions: [String: String] = [:]
     private var synchronized: [String: StoredRecord] = [:]
     private var listeners: [ListenerRegistration] = []
@@ -79,7 +88,7 @@ final class SharedWorkspace {
     private var running = true
     private var flushing = false
 
-    private struct StoredRecord {
+    private struct StoredRecord: Codable {
         let record: SharedRecord
         let revision: String
         let deleted: Bool
@@ -103,10 +112,21 @@ final class SharedWorkspace {
         self.uid = uid
         tenant = db.collection("workspaces").document(team.id)
         let folder = try WorkspaceStore.sharedFolder(project: db.app.options.projectID ?? "", team: team.id, uid: uid)
+        privateFolder = folder
+        watchlist = SavedTeamsStore(url: folder.appendingPathComponent("saved-teams.json"),
+             collection: db.collection("workspaceUsers").document(uid).collection("watchlists")
+                .document(team.id).collection("teams"))
         container = try WorkspaceStore.open(at: folder.appendingPathComponent("workspace.store"))
         container.mainContext.autosaveEnabled = false
         queueURL = folder.appendingPathComponent("outbox.json")
         composerURL = folder.appendingPathComponent("chat-draft.txt")
+        snapshotURL = folder.appendingPathComponent("confirmed-records.json")
+        if let data = try? Data(contentsOf: snapshotURL),
+           let saved = try? JSONDecoder().decode([String: StoredRecord].self, from: data) {
+            synchronized = saved
+            revisions = saved.mapValues(\.revision)
+            recordsReady = true
+        }
         if FileManager.default.fileExists(atPath: queueURL.path) {
             pending = try JSONDecoder().decode([PendingWorkspaceWrite].self, from: Data(contentsOf: queueURL))
             for write in pending {
@@ -119,6 +139,8 @@ final class SharedWorkspace {
 
     func stop() {
         running = false
+        watchlist.stop()
+        film.close()
         listeners.forEach { $0.remove() }
         listeners.removeAll()
         closeChat()
@@ -154,14 +176,19 @@ final class SharedWorkspace {
     }
 
     func reportDelivery(_ identity: String) -> String {
-        let id = SharedRecord.id(.matchReport, identity)
+        delivery(.matchReport, key: identity)
+    }
+
+    func delivery(_ kind: SharedRecordKind, key: String) -> String {
+        let id = SharedRecord.id(kind, key)
         if let write = pending.last(where: { $0.record?.id == id }) {
             return write.failure == nil ? "Waiting to sync" : "Needs attention"
         }
         return synchronized[id]?.deleted == false ? "Shared with team" : "Checking sync"
     }
 
-    func enqueueMessage(_ input: String, announcement: Bool = false, link: String? = nil) throws {
+    func enqueueMessage(_ input: String, announcement: Bool = false, link: String? = nil,
+                        eventID: String? = nil, requiresAcknowledgement: Bool = false) throws {
         let text = input.trimmed
         guard running, team.canEdit, !announcement || team.canCoordinate else {
             throw WorkspaceError.message("Your role can’t post here.")
@@ -171,7 +198,8 @@ final class SharedWorkspace {
             throw WorkspaceError.message("Enter a message up to 4,000 characters and a valid HTTPS link.")
         }
         let item = PendingWorkspaceWrite(id: UUID().uuidString, created: .now, record: nil,
-                                         prior: nil, deleted: false, text: text, link: link, announcement: announcement)
+                                         prior: nil, deleted: false, text: text, link: link, announcement: announcement,
+                                         eventID: eventID, requiresAcknowledgement: requiresAcknowledgement ? true : nil)
         try replaceQueue(pending + [item])
         flush()
     }
@@ -202,7 +230,11 @@ final class SharedWorkspace {
         messagesListener = messageQuery.limit(to: pageSize).addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
             Task { @MainActor in
                 guard let self, self.running, self.messagesListener != nil else { return }
-                if error != nil {
+                if let error {
+                    #if DEBUG
+                    let failure = error as NSError
+                    print("Firestore chat listener failed: \(failure.domain) [\(failure.code)] \(failure.localizedDescription)")
+                    #endif
                     self.chatError = "Couldn’t load the conversation. Try again."
                     self.closeChat()
                     return
@@ -293,12 +325,25 @@ final class SharedWorkspace {
         start()
     }
 
+    func resumePendingWrites() {
+        guard running else { return }
+        watchlist.resumePendingWrites()
+        flush()
+    }
+
     private var messageQuery: FirebaseFirestore.Query {
         tenant.collection("messages").order(by: "createdAt", descending: true)
             .order(by: FieldPath.documentID(), descending: true)
     }
 
     private func start() {
+        watchlist.connect()
+        listeners.append(tenant.collection("settings").document("season").addSnapshotListener { [weak self] snapshot, _ in
+            Task { @MainActor in
+                guard let self, self.running, let snapshot, !snapshot.metadata.isFromCache, !snapshot.metadata.hasPendingWrites else { return }
+                self.activeSeason = snapshot.get("active") as? Int ?? 2026
+            }
+        })
         listeners.append(tenant.collection("records").addSnapshotListener(includeMetadataChanges: true) { [weak self] snap, error in
             Task { @MainActor in self?.receiveRecords(snap, error) }
         })
@@ -342,7 +387,11 @@ final class SharedWorkspace {
 
     private func receiveRecords(_ snapshot: QuerySnapshot?, _ error: Error?) {
         guard running else { return }
-        if error != nil {
+        if let error {
+            #if DEBUG
+            let failure = error as NSError
+            print("Firestore records listener failed: \(failure.domain) [\(failure.code)] \(failure.localizedDescription)")
+            #endif
             online = false
             syncError = "Couldn’t connect to the team records. Retry from Team."
         }
@@ -379,6 +428,12 @@ final class SharedWorkspace {
             synchronized = next
             revisions = next.mapValues(\.revision)
             recordsReady = true
+            do {
+                try JSONEncoder().encode(next).write(to: snapshotURL,
+                    options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            } catch {
+                syncError = "Couldn’t save team records for offline reopening."
+            }
             if unreadable { syncError = "Some team records could not be displayed by this version." }
             flush()
         } catch {
@@ -390,8 +445,9 @@ final class SharedWorkspace {
     private static func message(_ doc: QueryDocumentSnapshot) -> WorkspaceMessage? {
         guard let sender = doc.get("sender") as? String, let text = doc.get("text") as? String,
               let date = doc.get("createdAt") as? Timestamp else { return nil }
-        return WorkspaceMessage(id: doc.documentID, sender: sender, text: text,
-                                link: doc.get("link") as? String, date: date.dateValue())
+        return WorkspaceMessage(id: doc.documentID, sender: sender, text: text, link: doc.get("link") as? String,
+                                date: date.dateValue(), eventID: doc.get("eventID") as? String,
+                                requiresAcknowledgement: doc.get("requiresAcknowledgement") as? Bool == true)
     }
 
     private func replaceQueue(_ queue: [PendingWorkspaceWrite]) throws {
@@ -405,6 +461,7 @@ final class SharedWorkspace {
         flushing = true
         Task {
             defer { flushing = false }
+            var transientFailures = 0
             while running, online {
                 let blocked = Set(pending.filter { $0.failure != nil }.map { $0.collection + "/" + $0.documentID })
                 guard let write = pending.first(where: {
@@ -414,10 +471,17 @@ final class SharedWorkspace {
                     try await send(write)
                     guard running else { return }
                     try replaceQueue(pending.filter { $0.id != write.id })
+                    transientFailures = 0
                 } catch {
                     guard running else { return }
-                    let code = (error as NSError).code
-                    if code == 4 || code == 14 { return }
+                    let failure = error as NSError
+                    if failure.domain == "FIRFirestoreErrorDomain", [4, 14].contains(failure.code) {
+                        guard transientFailures < 3 else { return }
+                        try? await Task.sleep(for: .seconds(1 << transientFailures))
+                        transientFailures += 1
+                        continue
+                    }
+                    transientFailures = 0
                     var next = pending
                     guard let index = next.firstIndex(where: { $0.id == write.id }) else { continue }
                     next[index].failure = (error as? WorkspaceError)?.localizedDescription
@@ -471,6 +535,8 @@ final class SharedWorkspace {
         } else if !existing.exists, let text = write.text {
             var data: [String: Any] = ["sender": uid, "text": text, "createdAt": FieldValue.serverTimestamp()]
             if let link = write.link { data["link"] = link }
+            if write.announcement, let eventID = write.eventID { data["eventID"] = eventID }
+            if write.announcement, write.requiresAcknowledgement == true { data["requiresAcknowledgement"] = true }
             try await doc.setData(data)
         }
     }
@@ -508,6 +574,11 @@ extension SharedRecordKind {
         case .checklistTemplate: "Checklist template"
         case .checklistRun: "Checklist run"
         case .matchPlan: "Match plan"
+        case .practiceSession: "Practice session"
+        case .practiceTrial: "Practice trial"
+        case .shortlist: "Alliance shortlist"
+        case .scrimmage: "Scrimmage"
+        case .scrimmageRound: "Scrimmage round"
         }
     }
 }
