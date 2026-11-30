@@ -12,11 +12,31 @@ final class NativeCollaborationTests: XCTestCase {
     @MainActor
     func testNativeClientsShareRecordsAndReplayDurableOutbox() async throws {
         let endpoint = URL(string: "http://\(emulatorHost):9099/")!
-        var request = URLRequest(url: endpoint)
-        request.timeoutInterval = 8
-        guard let (body, _) = try? await URLSession.shared.data(for: request),
-              String(decoding: body, as: UTF8.self).localizedCaseInsensitiveContains("emulator") else {
-            throw XCTSkip("The Firebase Authentication emulator is required for native collaboration.")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 8
+        configuration.timeoutIntervalForResource = 10
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        var ready = false
+        var lastFailure = "No response"
+        for attempt in 1...3 {
+            do {
+                let (body, response) = try await session.data(from: endpoint)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if (200..<300).contains(status),
+                   String(decoding: body, as: UTF8.self).localizedCaseInsensitiveContains("emulator") {
+                    ready = true
+                    break
+                }
+                lastFailure = "Unexpected emulator response (HTTP \(status))"
+            } catch {
+                lastFailure = error.localizedDescription
+            }
+            print("Auth emulator readiness attempt \(attempt): \(lastFailure)")
+            if attempt < 3 { try await Task.sleep(for: .seconds(2)) }
+        }
+        guard ready else {
+            throw XCTSkip("Firebase Authentication emulator unavailable after three attempts: \(lastFailure)")
         }
 
         let sender = try await connect("native-sender")
