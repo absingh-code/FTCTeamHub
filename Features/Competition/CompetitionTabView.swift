@@ -62,6 +62,24 @@ struct CompetitionTabView: View {
                     }
                 }
 
+                Section("Full season") {
+                    NavigationLink { TeamCalendarView() } label: { Label("Team Calendar", systemImage: "calendar.badge.clock") }
+                    if let events = workspace.events?.value, !events.isEmpty {
+                        ForEach(events.sorted { ($0.firstDay ?? "9999") < ($1.firstDay ?? "9999") }) { event in
+                            Button { workspace.choose(event); section = .schedule } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(event.name).foregroundStyle(.primary)
+                                        Text(event.dateLabel ?? "Dates pending").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if workspace.selected?.id == event.id { Image(systemName: "checkmark.circle.fill") }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if let event = workspace.selected {
                     Section {
                         Picker("Event view", selection: $section) {

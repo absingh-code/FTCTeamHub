@@ -16,6 +16,7 @@ struct TeamTabView: View {
                 }
             }
             Section("Team Tools") {
+                NavigationLink { TeamCalendarView() } label: { Label("Team Calendar", systemImage: "calendar") }
                 NavigationLink(value: HubArea.work) { Label("Work", systemImage: "checklist") }
                 NavigationLink(value: HubArea.pit) { Label("Pit", systemImage: "wrench.and.screwdriver") }
                 NavigationLink { PracticeLabView() } label: { Label("Practice Lab", systemImage: "stopwatch") }
