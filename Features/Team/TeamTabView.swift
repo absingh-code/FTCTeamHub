@@ -155,12 +155,16 @@ private struct InviteView: View {
             Form {
                 if invited {
                     Section("Invitation ready") {
-                        Text("Share this workspace code with \(email.trimmed). They can accept it after signing in with that verified email.")
-                        ShareLink(item: workspace.team.id) { Label("Share Workspace Code", systemImage: "square.and.arrow.up") }
+                        Text("Invitation saved for \(email.trimmed). They can sign in using this exact verified email and tap Join Wild Circuits (for team 36611), or enter the workspace code.")
+                        LabeledContent("Workspace code", value: workspace.team.id)
+                        ShareLink(item: "You are invited to \(workspace.team.name) Team Hub. Open the app, sign in with the invited email, then join using workspace code \(workspace.team.id).") {
+                            Label("Share Invitation", systemImage: "square.and.arrow.up")
+                        }
                     }
                 } else {
-                    TextField("Email address", text: $email)
+                    TextField("Teammate’s email address", text: $email)
                         .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Text("Invite their sign-in email. Only that verified account can accept.").font(.footnote).foregroundStyle(.secondary)
                     Picker("Role", selection: $role) {
                         ForEach(["member", "scout", "viewer"], id: \.self) { Text($0.capitalized).tag($0) }
                     }

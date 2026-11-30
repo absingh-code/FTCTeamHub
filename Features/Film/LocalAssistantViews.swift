@@ -1,10 +1,15 @@
 import SwiftUI
+import SwiftData
 
 struct LocalAssistantView: View {
     @Environment(CompetitionWorkspace.self) private var competition
     @Environment(\.scenePhase) private var scenePhase
     @State private var question = ""
-    @State private var useEvent = false
+    @Query private var inventory: [InventoryItem]
+    @Query private var tasks: [TaskItem]
+    @Query(sort: \TeamEventRecord.date) private var teamEvents: [TeamEventRecord]
+    @State private var useEvent = true
+    @State private var directLookup = false
     @State private var answer: String?
     @State private var usedContext: LocalAssistant.Context?
     @State private var error: String?
@@ -19,19 +24,22 @@ struct LocalAssistantView: View {
                 if let event = competition.selected, competition.detail?.matches != nil {
                     Toggle("Include \(event.name) schedule", isOn: $useEvent)
                 }
-                if let availability { Text(availability).foregroundStyle(.secondary) }
+                if let availability { Text(availability + " Team data lookups still work.").foregroundStyle(.secondary) }
+                ForEach(["Upcoming events", "Low stock parts", "Open tasks", "Next match"], id: \.self) { suggestion in
+                    Button(suggestion) { question = suggestion; ask() }.disabled(task != nil)
+                }
                 if task != nil {
                     ProgressView("Answering on this device")
                     Button("Cancel", action: cancel)
                 } else {
-                    Button("Ask", action: ask).disabled(question.trimmed.isEmpty || availability != nil)
+                    Button("Ask", action: ask).disabled(question.trimmed.isEmpty)
                 }
                 FormSaveError(message: error)
             } footer: {
                 Text("Questions and replies stay on this device. Confirm official rules and results with their source.")
             }
             if let answer {
-                Section(usedContext == nil ? "General Answer" : "Answer with Event Context") {
+                Section(directLookup ? "Team Data Lookup" : (usedContext == nil ? "General Answer" : "Answer with Event Context")) {
                     Text(answer).textSelection(.enabled)
                     if let usedContext {
                         if let source = usedContext.source { Link(usedContext.title, destination: source) }
@@ -58,6 +66,13 @@ struct LocalAssistantView: View {
         answer = nil
         usedContext = nil
         let input = question.trimmed
+        directLookup = false
+        if let result = teamAnswer(input) {
+            directLookup = true
+            answer = result
+            return
+        }
+        if let availability { error = availability; return }
         let selection = useEvent ? selectedContext : nil
         task = Task {
             defer { task = nil }
@@ -72,6 +87,43 @@ struct LocalAssistantView: View {
     }
 
     private func cancel() { task?.cancel() }
+
+    private func teamAnswer(_ input: String) -> String? {
+        let text = input.lowercased()
+        if text.contains("next match") {
+            guard let match = competition.upcomingMatch, let event = competition.selected else {
+                return "No upcoming match is available for the selected competition. Check Events for other competitions."
+            }
+            var format = Date.FormatStyle(date: .abbreviated, time: .shortened)
+            format.timeZone = event.zone
+            return "\(event.name) · \(match.label)\n\(match.scheduledDate?.formatted(format) ?? "Time pending") (\(event.zone.identifier))\nSource: loaded FTCScout schedule; check Events for freshness."
+        }
+        if text == "upcoming events" || text.contains("next competition") || text.contains("events coming up") || text.contains("events are coming up") || text.contains("team calendar") {
+            var rows = teamEvents.filter { $0.date >= Calendar.current.startOfDay(for: .now) }.prefix(12).map {
+                "\($0.name) — \($0.date.formatted(date: .abbreviated, time: .shortened))" + ($0.location.isEmpty ? "" : " · \($0.location)")
+            }
+            let competitions = (competition.events?.value ?? []).sorted { ($0.firstDay ?? "9999") < ($1.firstDay ?? "9999") }
+            rows += competitions.filter { ($0.lastDay ?? $0.firstDay ?? "") >= Date.now.formatted(.iso8601.year().month().day()) }.prefix(12).map { "\($0.name) — \($0.dateLabel ?? "Dates pending") · FTCScout" }
+            return rows.isEmpty ? "No upcoming events are available in the loaded team calendar or FTCScout feed. Open Events to refresh or add a team event." : rows.joined(separator: "\n")
+        }
+        if text.contains("low stock") || text.contains("low on stock") || text == "inventory" || text == "parts inventory" {
+            let low = text.contains("low")
+            let matches = inventory.filter { !low || $0.quantity <= $0.lowStockThreshold }.sorted { $0.name < $1.name }
+            return matches.isEmpty ? (low ? "No low-stock parts in the loaded inventory." : "No parts in the loaded inventory.") :
+                matches.prefix(20).map { "\($0.name): \($0.quantity) in stock" + ($0.location.isEmpty ? "" : " · \($0.location)") }.joined(separator: "\n")
+        }
+        if text.hasPrefix("where") || text.hasPrefix("how many") {
+            let found = inventory.filter { !$0.name.isEmpty && text.contains($0.name.lowercased()) }
+            if !found.isEmpty {
+                return found.prefix(12).map { "\($0.name): \($0.quantity) in stock · \($0.location.isEmpty ? "Location not set" : $0.location)" }.joined(separator: "\n")
+            }
+        }
+        if text == "open tasks" || text.contains("tasks are open") || text.contains("tasks still need") {
+            let open = tasks.filter { $0.status != "done" }
+            return open.isEmpty ? "No open tasks in the loaded workspace." : open.prefix(20).map { "\($0.title) — \($0.status)" }.joined(separator: "\n")
+        }
+        return nil
+    }
 
     private var selectedContext: LocalAssistant.Context? {
         guard let event = competition.selected, let feed = competition.detail?.matches else { return nil }

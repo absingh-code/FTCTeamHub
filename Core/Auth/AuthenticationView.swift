@@ -242,6 +242,11 @@ struct MembershipView: View {
                     }
                 }
                 Section {
+                    if auth.teams.isEmpty {
+                        Button("Join Wild Circuits", systemImage: "person.badge.plus") { code = "wildcircuits36611" }
+                            .disabled(joining || auth.checkingMembership)
+                        Text("Use the email your team administrator invited.").font(.footnote).foregroundStyle(.secondary)
+                    }
                     TextField("Workspace code", text: $code)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button(joining ? "Accepting invitation" : "Accept Invitation") {
