@@ -7,13 +7,24 @@ struct FTCTeamHubApp: App {
     @State private var auth = AuthenticationViewModel()
     @AppStorage("appearance") private var appearance = Appearance.system.rawValue
 
+    @State private var showingLaunch = true
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ZStack {
+                ContentView()
+                if showingLaunch && !ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--ui-testing") }) {
+                    WildCircuitsLaunchView().transition(.opacity).zIndex(1)
+                }
+            }
                 .environment(auth)
                 .preferredColorScheme(Appearance(rawValue: appearance)?.scheme)
                 .tint(DS.Color.accent)
                 .task { auth.restore() }
+                .task {
+                    try? await Task.sleep(for: .milliseconds(1100))
+                    withAnimation(.easeInOut(duration: 0.25)) { showingLaunch = false }
+                }
                 .onOpenURL { _ = AppDelegate.handleAuthenticationURL($0) }
         }
     }
