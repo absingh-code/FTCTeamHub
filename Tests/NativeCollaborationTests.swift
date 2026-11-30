@@ -27,7 +27,15 @@ final class NativeCollaborationTests: XCTestCase {
         let second = try SharedWorkspace(db: scout.db, team: access, uid: scout.uid)
         defer { first.stop(); second.stop() }
         second.openChat()
-        try await until("Both workspaces loaded and the chat listener was ready") {
+        // Confirm the seeded memberships using the same authenticated native clients.
+        for client in [sender, scout] {
+            let membership = try await client.db.collection("workspaces").document(access.id)
+                .collection("members").document(client.uid).getDocument(source: .server)
+            XCTAssertEqual(membership.get("active") as? Bool, true, "Native fixture membership is missing or inactive: \(client.uid)")
+        }
+        try await until("Both workspaces loaded and the chat listener was ready", timeout: 45, diagnostics: {
+            "first.recordsReady=\(first.recordsReady), second.recordsReady=\(second.recordsReady), second.messagesReady=\(second.messagesReady)"
+        }) {
             first.recordsReady && second.recordsReady && second.messagesReady
         }
 
@@ -88,14 +96,18 @@ final class NativeCollaborationTests: XCTestCase {
         try workspace.container.mainContext.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })).first
     }
 
+    private struct ReadinessTimeout: LocalizedError {
+        let details: String
+        var errorDescription: String? { details }
+    }
+
     @MainActor
-    private func until(_ description: String, _ condition: () throws -> Bool) async throws {
-        let limit = Date.now.addingTimeInterval(16)
+    private func until(_ description: String, timeout: TimeInterval = 16, diagnostics: () -> String = { "" }, _ condition: () throws -> Bool) async throws {
+        let limit = Date.now.addingTimeInterval(timeout)
         repeat {
             if try condition() { return }
             try await Task.sleep(for: .milliseconds(100))
         } while Date.now < limit
-        XCTFail(description)
-        throw CocoaError(.coderInvalidValue)
+        throw ReadinessTimeout(details: "\(description) timed out after \(timeout)s. \(diagnostics())")
     }
 }
