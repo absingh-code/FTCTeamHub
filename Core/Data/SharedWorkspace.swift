@@ -230,7 +230,11 @@ final class SharedWorkspace {
         messagesListener = messageQuery.limit(to: pageSize).addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
             Task { @MainActor in
                 guard let self, self.running, self.messagesListener != nil else { return }
-                if error != nil {
+                if let error {
+                    #if DEBUG
+                    let failure = error as NSError
+                    print("Firestore chat listener failed: \(failure.domain) [\(failure.code)] \(failure.localizedDescription)")
+                    #endif
                     self.chatError = "Couldn’t load the conversation. Try again."
                     self.closeChat()
                     return
@@ -383,7 +387,11 @@ final class SharedWorkspace {
 
     private func receiveRecords(_ snapshot: QuerySnapshot?, _ error: Error?) {
         guard running else { return }
-        if error != nil {
+        if let error {
+            #if DEBUG
+            let failure = error as NSError
+            print("Firestore records listener failed: \(failure.domain) [\(failure.code)] \(failure.localizedDescription)")
+            #endif
             online = false
             syncError = "Couldn’t connect to the team records. Retry from Team."
         }
