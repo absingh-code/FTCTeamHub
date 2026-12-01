@@ -82,6 +82,8 @@ struct TodayTabView: View {
                     NavigationLink { TeamCalendarView() } label: { Label("Full Team Calendar", systemImage: "calendar") }
                 }
                 Section("Quick Actions") {
+                    NavigationLink { WorkspaceSearchView() } label: { Label("Search Workspace", systemImage: "magnifyingglass") }
+                    NavigationLink { InventoryInsightsView() } label: { Label("Inventory Insights", systemImage: "chart.bar") }
                     if shared?.team.canEdit != false {
                         Button("Scout a Match", systemImage: "binoculars") { openTab(.scout) }
                         Button("Report a Robot Issue", systemImage: "wrench.and.screwdriver") { addingIssue = true }

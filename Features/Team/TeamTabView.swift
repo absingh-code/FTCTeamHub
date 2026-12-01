@@ -16,6 +16,8 @@ struct TeamTabView: View {
                 }
             }
             Section("Team Tools") {
+                NavigationLink { WorkspaceSearchView() } label: { Label("Workspace Search", systemImage: "magnifyingglass") }
+                NavigationLink { InventoryInsightsView() } label: { Label("Inventory Insights", systemImage: "chart.bar") }
                 NavigationLink { TeamCalendarView() } label: { Label("Team Calendar", systemImage: "calendar") }
                 NavigationLink(value: HubArea.work) { Label("Work", systemImage: "checklist") }
                 NavigationLink(value: HubArea.pit) { Label("Pit", systemImage: "wrench.and.screwdriver") }

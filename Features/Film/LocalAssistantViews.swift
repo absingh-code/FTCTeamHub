@@ -10,6 +10,8 @@ struct LocalAssistantView: View {
     @Query(sort: \TeamEventRecord.date) private var teamEvents: [TeamEventRecord]
     @State private var useEvent = true
     @State private var directLookup = false
+    @State private var mlx = MLXQuestionEngine()
+    @State private var useMLX = false
     @State private var answer: String?
     @State private var usedContext: LocalAssistant.Context?
     @State private var error: String?
@@ -24,7 +26,20 @@ struct LocalAssistantView: View {
                 if let event = competition.selected, competition.detail?.matches != nil {
                     Toggle("Include \(event.name) schedule", isOn: $useEvent)
                 }
-                if let availability { Text(availability + " Team data lookups still work.").foregroundStyle(.secondary) }
+                if MLXQuestionEngine.supported {
+                    Toggle("Use local MLX model", isOn: $useMLX).disabled(task != nil)
+                    if useMLX {
+                        Text("Qwen2.5 1.5B · 4-bit. First setup downloads roughly 1 GB of model files. Questions are processed on your device.").font(.footnote).foregroundStyle(.secondary)
+                        Link("Model information", destination: URL(string: "https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit")!)
+                        if !mlx.ready {
+                            Button("Download and load model") { prepareMLX() }.disabled(task != nil)
+                        } else {
+                            Button("Unload model") { mlx.unload() }.disabled(task != nil)
+                        }
+                        if let progress = mlx.progress { ProgressView(value: progress) }
+                    }
+                }
+                if !useMLX, let availability { Text(availability + " Team data lookups still work.").foregroundStyle(.secondary) }
                 ForEach(["Upcoming events", "Low stock parts", "Open tasks", "Next match"], id: \.self) { suggestion in
                     Button(suggestion) { question = suggestion; ask() }.disabled(task != nil)
                 }
@@ -72,17 +87,31 @@ struct LocalAssistantView: View {
             answer = result
             return
         }
-        if let availability { error = availability; return }
+        if useMLX && !mlx.ready { error = "Load the local model first."; return }
+        if !useMLX, let availability { error = availability; return }
         let selection = useEvent ? selectedContext : nil
         task = Task {
             defer { task = nil }
             do {
-                let value = try await LocalAssistant.ask(input, context: selection)
+                let value: String
+                if useMLX { value = try await mlx.answer(input, facts: selection?.facts) }
+                else { value = try await LocalAssistant.ask(input, context: selection) }
                 try Task.checkCancellation()
                 usedContext = selection
                 answer = value
             } catch is CancellationError { return }
             catch { self.error = (error as? WorkspaceError)?.localizedDescription ?? "The on-device model couldn’t answer. Try a shorter question." }
+        }
+    }
+
+    private func prepareMLX() {
+        guard task == nil else { return }
+        error = nil
+        task = Task {
+            defer { task = nil }
+            do { try await mlx.prepare() }
+            catch is CancellationError { return }
+            catch { self.error = "Model setup failed. Check available storage and your connection." }
         }
     }
 

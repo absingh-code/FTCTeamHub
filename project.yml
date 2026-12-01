@@ -24,10 +24,14 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.wildcircuits36611.teamhub
         INFOPLIST_FILE: Resources/Info.plist
         MARKETING_VERSION: "1.4"
-        CURRENT_PROJECT_VERSION: "5"
+        CURRENT_PROJECT_VERSION: "6"
         GENERATE_INFOPLIST_FILE: false
         "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": scripts/Simulator.entitlements
     dependencies:
+      - package: MLXLM
+        product: MLXLLM
+      - package: MLXLM
+        product: MLXLMCommon
       - package: GoogleSignIn
         product: GoogleSignIn
       - package: GoogleSignIn
@@ -59,6 +63,9 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: true
 packages:
+  MLXLM:
+    url: https://github.com/ml-explore/mlx-swift-lm
+    exactVersion: "2.25.9"
   GoogleSignIn:
     url: https://github.com/google/GoogleSignIn-iOS
     exactVersion: "9.0.0"
