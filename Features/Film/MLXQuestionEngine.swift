@@ -56,13 +56,8 @@ final class MLXQuestionEngine {
         Facts: \(String((facts ?? "No current event data supplied").prefix(2400)))
         Question: \(String(question.prefix(600)))
         """
-        let output = try await container.perform { context in
-            let input = try context.processor.prepare(input: UserInput(prompt: prompt))
-            let result: GenerateResult = try generate(input: input, parameters: GenerateParameters(maxTokens: 300, temperature: 0.3), context: context) { (_: [Int]) in
-                Task.isCancelled ? .stop : .more
-            }
-            return result.output
-        }
+        let session = ChatSession(container, generateParameters: GenerateParameters(maxTokens: 300, temperature: 0.3))
+        let output = try await session.respond(to: prompt)
         try Task.checkCancellation()
         return output
         #else
