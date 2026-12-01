@@ -28,6 +28,8 @@ targets:
         GENERATE_INFOPLIST_FILE: false
         "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": scripts/Simulator.entitlements
     dependencies:
+      - package: MLXCore
+        product: MLX
       - package: MLXLM
         product: MLXLLM
       - package: MLXLM
@@ -63,6 +65,9 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: true
 packages:
+  MLXCore:
+    url: https://github.com/ml-explore/mlx-swift
+    exactVersion: "0.31.6"
   MLXLM:
     url: https://github.com/ml-explore/mlx-swift-lm
     exactVersion: "2.31.3"
