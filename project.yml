@@ -65,7 +65,7 @@ targets:
 packages:
   MLXLM:
     url: https://github.com/ml-explore/mlx-swift-lm
-    exactVersion: "2.25.9"
+    exactVersion: "2.31.3"
   GoogleSignIn:
     url: https://github.com/google/GoogleSignIn-iOS
     exactVersion: "9.0.0"
