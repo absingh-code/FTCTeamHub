@@ -11,9 +11,13 @@ struct AuthenticationView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Spacing.xxl) {
                 TeamIdentity(name: "Wild Circuits", number: 36611)
+                Image("TeamHubMark").resizable().scaledToFit()
+                    .frame(width: 84, height: 84)
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: DS.Spacing.sm) {
                     Text("Team Hub").font(DS.Font.display).accessibilityAddTraits(.isHeader)
-                    Text("Scout matches and coordinate with your team.")
+                    Text("Your team, from practice to competition.")
                         .font(.body).foregroundStyle(DS.Color.detail)
                 }
                 if auth.isEmailConfigured || auth.isGoogleConfigured {
@@ -42,6 +46,8 @@ struct AuthenticationView: View {
                         if case .error(let message) = auth.authState { FormSaveError(message: message) }
                     }
                     .modifier(HubSurface())
+                    Label("Private team access · Invitation required", systemImage: "lock.shield")
+                        .font(.footnote).foregroundStyle(.secondary)
                 } else {
                     DataNotice(title: "Sign-in unavailable",
                                detail: "Contact your team administrator for a build connected to the team workspace.",
@@ -243,28 +249,19 @@ struct MembershipView: View {
                 }
                 Section {
                     if auth.teams.isEmpty {
-                        Button("Join Wild Circuits", systemImage: "person.badge.plus") { code = "wildcircuits36611" }
+                        Button("Join Wild Circuits", systemImage: "person.badge.plus") { join("wildcircuits36611") }
                             .disabled(joining || auth.checkingMembership)
                         Text("Use the email your team administrator invited.").font(.footnote).foregroundStyle(.secondary)
                     }
                     TextField("Workspace code", text: $code)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button(joining ? "Accepting invitation" : "Accept Invitation") {
-                        joining = true
-                        joinError = nil
-                        Task {
-                            defer { joining = false }
-                            do { try await auth.acceptInvite(code) }
-                            catch let error as WorkspaceError { joinError = error.localizedDescription }
-                            catch { joinError = "Couldn’t accept the invitation. Check the code and your connection." }
-                        }
-                    }
+                    Button(joining ? "Accepting invitation" : "Accept Invitation") { join(code) }
                     .disabled(code.trimmed.isEmpty || joining || auth.checkingMembership)
                     FormSaveError(message: joinError)
                 } header: {
                     Text("Join your team")
                 } footer: {
-                    Text("Ask a team administrator to invite this verified email and send you the workspace code.")
+                    Text("Your administrator must invite your verified email first. For other teams, enter their workspace code.")
                 }
                 Button("Check Team Access Again") { Task { await auth.refreshMemberships() } }
                     .disabled(auth.checkingMembership || joining)
@@ -273,4 +270,17 @@ struct MembershipView: View {
             .toolbar { Button("Sign Out", action: auth.signOut).disabled(joining) }
         }
     }
+
+    private func join(_ workspaceCode: String) {
+        guard !joining, !auth.checkingMembership else { return }
+        joining = true
+        joinError = nil
+        Task {
+            defer { joining = false }
+            do { try await auth.acceptInvite(workspaceCode) }
+            catch let error as WorkspaceError { joinError = error.localizedDescription }
+            catch { joinError = "Couldn’t accept the invitation. Confirm your invited email and try again." }
+        }
+    }
+
 }

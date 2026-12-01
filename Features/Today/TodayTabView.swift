@@ -63,6 +63,24 @@ struct TodayTabView: View {
                     }
                     Button("See Team Tasks", systemImage: "arrow.right") { openTab(.work) }
                 }
+                Section("Upcoming Competitions") {
+                    let upcoming = (competition.events?.value ?? []).filter {
+                        ($0.lastDay ?? $0.firstDay ?? "") >= Date.now.formatted(.iso8601.year().month().day())
+                    }.sorted { ($0.firstDay ?? "9999") < ($1.firstDay ?? "9999") }
+                    if upcoming.isEmpty { Text("No upcoming competitions in the loaded season.").foregroundStyle(.secondary) }
+                    ForEach(upcoming.prefix(4)) { event in
+                        Button {
+                            competition.choose(event)
+                            openTab(.competition)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(event.name).foregroundStyle(.primary)
+                                Text(event.dateLabel ?? "Dates pending").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    NavigationLink { TeamCalendarView() } label: { Label("Full Team Calendar", systemImage: "calendar") }
+                }
                 Section("Quick Actions") {
                     if shared?.team.canEdit != false {
                         Button("Scout a Match", systemImage: "binoculars") { openTab(.scout) }

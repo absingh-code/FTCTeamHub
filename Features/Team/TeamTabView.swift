@@ -155,9 +155,9 @@ private struct InviteView: View {
             Form {
                 if invited {
                     Section("Invitation ready") {
-                        Text("Invitation saved for \(email.trimmed). They can sign in using this exact verified email and tap Join Wild Circuits (for team 36611), or enter the workspace code.")
+                        Text("Invitation saved for \(email.trimmed). They can sign in using this exact verified email and tap Join Wild Circuits (for team 36611). Other teams can use the workspace code.")
                         LabeledContent("Workspace code", value: workspace.team.id)
-                        ShareLink(item: "You are invited to \(workspace.team.name) Team Hub. Open the app, sign in with the invited email, then join using workspace code \(workspace.team.id).") {
+                        ShareLink(item: "You are invited to \(workspace.team.name) Team Hub. Open the app, sign in with the invited email, then tap Join Wild Circuits if joining FTC 36611, or enter workspace code \(workspace.team.id).") {
                             Label("Share Invitation", systemImage: "square.and.arrow.up")
                         }
                     }

@@ -8,6 +8,7 @@ struct FTCTeamHubApp: App {
     @AppStorage("appearance") private var appearance = Appearance.system.rawValue
 
     @State private var showingLaunch = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some Scene {
         WindowGroup {
@@ -23,7 +24,7 @@ struct FTCTeamHubApp: App {
                 .task { auth.restore() }
                 .task {
                     try? await Task.sleep(for: .milliseconds(1100))
-                    withAnimation(.easeInOut(duration: 0.25)) { showingLaunch = false }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { showingLaunch = false }
                 }
                 .onOpenURL { _ = AppDelegate.handleAuthenticationURL($0) }
         }
