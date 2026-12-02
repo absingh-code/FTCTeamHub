@@ -11,10 +11,6 @@ struct AuthenticationView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Spacing.xxl) {
                 TeamIdentity(name: "Wild Circuits", number: 36611)
-                Image("TeamHubMark").resizable().scaledToFit()
-                    .frame(width: 84, height: 84)
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
-                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: DS.Spacing.sm) {
                     Text("Team Hub").font(DS.Font.display).accessibilityAddTraits(.isHeader)
                     Text("Your team, from practice to competition.")
@@ -60,6 +56,7 @@ struct AuthenticationView: View {
             .frame(maxWidth: .infinity)
         }
         .background(DS.Color.background)
+        .scrollDismissesKeyboard(.interactively)
         .sheet(isPresented: $showingEmail) { EmailAccountView(email: $email) }
     }
 }

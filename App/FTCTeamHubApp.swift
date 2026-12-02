@@ -23,7 +23,7 @@ struct FTCTeamHubApp: App {
                 .tint(DS.Color.accent)
                 .task { auth.restore() }
                 .task {
-                    try? await Task.sleep(for: .milliseconds(1100))
+                    try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 1850))
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { showingLaunch = false }
                 }
                 .onOpenURL { _ = AppDelegate.handleAuthenticationURL($0) }

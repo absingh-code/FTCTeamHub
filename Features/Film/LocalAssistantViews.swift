@@ -21,7 +21,7 @@ struct LocalAssistantView: View {
     var body: some View {
         Form {
             Section {
-                TextField("Ask an FTC question", text: $question, axis: .vertical)
+                TextField("Ask an FTC or robotics question", text: $question, axis: .vertical)
                     .lineLimit(2...4)
                 if let event = competition.selected, competition.detail?.matches != nil {
                     Toggle("Include \(event.name) schedule", isOn: $useEvent)
@@ -29,14 +29,23 @@ struct LocalAssistantView: View {
                 if MLXQuestionEngine.supported {
                     Toggle("Use local MLX model", isOn: $useMLX).disabled(task != nil)
                     if useMLX {
-                        Text("Qwen2.5 1.5B · 4-bit. First setup downloads roughly 1 GB of model files. Questions are processed on your device.").font(.footnote).foregroundStyle(.secondary)
-                        Link("Model information", destination: URL(string: "https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit")!)
+                        Text("Qwen2.5 0.5B · 4-bit. First setup downloads about 290 MB. Questions are processed on your device.").font(.footnote).foregroundStyle(.secondary)
+                        Link("Model information", destination: URL(string: "https://huggingface.co/mlx-community/Qwen2.5-0.5B-Instruct-4bit")!)
                         if !mlx.ready {
-                            Button("Download and load model") { prepareMLX() }.disabled(task != nil)
+                            Button("Download / Retry Model") { prepareMLX() }.disabled(task != nil)
                         } else {
                             Button("Unload model") { mlx.unload() }.disabled(task != nil)
                         }
-                        if let progress = mlx.progress { ProgressView(value: progress) }
+                        LabeledContent("Model status", value: mlx.stage)
+                        if let progress = mlx.progress {
+                            ProgressView(value: progress)
+                            Text("Progress by completed files").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Button("Clear model cache", role: .destructive) {
+                            do { try mlx.clearCache(); error = nil }
+                            catch { self.error = "Could not clear the model cache." }
+                        }.disabled(task != nil)
+                        Button("Use Apple Intelligence instead") { useMLX = false; error = nil; mlx.unload() }.disabled(task != nil)
                     }
                 }
                 if !useMLX, let availability { Text(availability + " Team data lookups still work.").foregroundStyle(.secondary) }
@@ -44,7 +53,7 @@ struct LocalAssistantView: View {
                     Button(suggestion) { question = suggestion; ask() }.disabled(task != nil)
                 }
                 if task != nil {
-                    ProgressView("Answering on this device")
+                    ProgressView(mlx.progress != nil ? "Preparing local model" : "Working on this device")
                     Button("Cancel", action: cancel)
                 } else {
                     Button("Ask", action: ask).disabled(question.trimmed.isEmpty)
@@ -65,6 +74,7 @@ struct LocalAssistantView: View {
             }
         }
         .navigationTitle("Local Assistant")
+        .scrollDismissesKeyboard(.interactively)
         .onAppear { updateAvailability() }
         .onDisappear(perform: cancel)
         .onChange(of: scenePhase) { _, phase in
@@ -111,7 +121,10 @@ struct LocalAssistantView: View {
             defer { task = nil }
             do { try await mlx.prepare() }
             catch is CancellationError { return }
-            catch { self.error = "Model setup failed. Check available storage and your connection." }
+            catch {
+                let e = error as NSError
+                self.error = "\(mlx.stage): \(error.localizedDescription) [\(e.domain), \(e.code)]. Retry or clear the model cache."
+            }
         }
     }
 
