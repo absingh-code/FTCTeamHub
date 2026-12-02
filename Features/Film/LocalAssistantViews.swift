@@ -11,6 +11,7 @@ struct LocalAssistantView: View {
     @State private var useEvent = true
     @State private var directLookup = false
     @State private var mlx = MLXQuestionEngine()
+    @AppStorage("assistantPrefersMLX") private var prefersMLX = true
     @State private var useMLX = false
     @State private var answer: String?
     @State private var usedContext: LocalAssistant.Context?
@@ -73,9 +74,12 @@ struct LocalAssistantView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Color.background)
         .navigationTitle("Local Assistant")
         .scrollDismissesKeyboard(.interactively)
-        .onAppear { updateAvailability() }
+        .onAppear { useMLX = MLXQuestionEngine.supported && prefersMLX; updateAvailability() }
+        .onChange(of: useMLX) { _, value in if MLXQuestionEngine.supported { prefersMLX = value } }
         .onDisappear(perform: cancel)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { updateAvailability() }

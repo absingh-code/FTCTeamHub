@@ -150,12 +150,14 @@ struct PitBatteryLogView: View {
 
     var body: some View {
         Form {
-            Section("Record an existing reading") {
+            Section {
                 TextField("Battery label", text: $label)
                 TextField("Resting voltage (V)", text: $voltage).keyboardType(.decimalPad)
                 Button("Save Reading", systemImage: "checkmark.circle", action: save)
                     .disabled(label.trimmed.isEmpty || label.count > 80 || OperationsProjection.batteryValue(voltage) == nil || shared?.team.canEdit == false)
                 FormSaveError(message: error)
+            } header: {
+                Text("Record an existing reading")
             } footer: {
                 Text("Log measurements confirmed by your team’s mentor. These are manual records, not automatic battery diagnostics or inspection approval.")
             }

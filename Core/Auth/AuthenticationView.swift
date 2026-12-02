@@ -15,15 +15,23 @@ struct AuthenticationView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var email = ""
     @State private var showingEmail = false
+    @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = 46
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Spacing.xxl) {
                 TeamIdentity(name: "Wild Circuits", number: 36611)
                 VStack(alignment: .leading, spacing: DS.Spacing.sm) {
-                    Text("Team Hub").font(DS.Font.display).accessibilityAddTraits(.isHeader)
+                    Text("Team Hub").font(.system(size: heroSize, weight: .bold)).tracking(-1.8).accessibilityAddTraits(.isHeader)
                     Text("Your team, from practice to competition.")
                         .font(.body).foregroundStyle(DS.Color.detail)
+                    HStack(spacing: 5) {
+                        Image(systemName: "flag.checkered")
+                        Text("Competition")
+                        Text("·")
+                        Text("Engineering")
+                    }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 }
                 if auth.isEmailConfigured || auth.isGoogleConfigured {
                     VStack(alignment: .leading, spacing: DS.Spacing.lg) {
@@ -50,7 +58,6 @@ struct AuthenticationView: View {
                         if auth.isSigningIn { ProgressView("Signing in") }
                         if case .error(let message) = auth.authState { FormSaveError(message: message) }
                     }
-                    .modifier(HubSurface())
                     Label("Private team access · Invitation required", systemImage: "lock.shield")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
@@ -112,6 +119,9 @@ private struct EmailAccountView: View {
                 }
                 .disabled(working)
             }
+            .scrollContentBackground(.hidden)
+            .background(DS.Color.background)
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working) } }

@@ -5,7 +5,7 @@ import SwiftUI
 struct FTCTeamHubApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var auth = AuthenticationViewModel()
-    @AppStorage("appearance") private var appearance = Appearance.system.rawValue
+    @AppStorage("appearance") private var appearance = Appearance.dark.rawValue
 
     @State private var showingLaunch = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

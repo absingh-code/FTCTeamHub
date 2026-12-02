@@ -210,7 +210,7 @@ private struct InviteView: View {
 
 struct AccountSettingsView: View {
     @Environment(AuthenticationViewModel.self) private var auth
-    @AppStorage("appearance") private var appearance = Appearance.system.rawValue
+    @AppStorage("appearance") private var appearance = Appearance.dark.rawValue
     @AppStorage("localAssistantEnabled") private var localAssistantEnabled = true
     @State private var signOut = false
     @State private var archive: LegacyArchive?

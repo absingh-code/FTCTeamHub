@@ -100,6 +100,7 @@ struct TeamDirectoryView: View {
             }
         }
         .navigationTitle(showFilter ? "Teams" : "Saved Teams")
+        .navigationBarTitleDisplayMode(showFilter ? .large : .inline)
         .background(DS.Color.background)
         .scrollContentBackground(.hidden)
         .searchable(text: $input, prompt: "Team number, name or region")
