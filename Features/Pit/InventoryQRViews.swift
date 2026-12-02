@@ -4,6 +4,7 @@ import VisionKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import UIKit
+import AVFoundation
 
 enum InventoryQR {
     static let prefix = "ftcteamhub:item:"
@@ -45,6 +46,7 @@ struct InventoryQRLookupView: View {
     @State private var selected: InventoryItem?
     @State private var manualCode = ""
     @State private var message: String?
+    @State private var cameraAuthorized = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
     var body: some View {
         NavigationStack {
             Form {
@@ -58,11 +60,16 @@ struct InventoryQRLookupView: View {
                     }
                 } else {
                     Section("Scan a label") {
-                        if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
+                        if cameraAuthorized && DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
                             InventoryCameraScanner(onCode: lookup, onError: { message = $0 })
                                 .frame(height: 260)
                         } else {
                             Text("Camera unavailable. Enter the part code below.").foregroundStyle(.secondary)
+                            if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+                                Button("Enable Camera") {
+                                    Task { cameraAuthorized = await AVCaptureDevice.requestAccess(for: .video) }
+                                }
+                            }
                         }
                     }
                     Section("Manual lookup") {

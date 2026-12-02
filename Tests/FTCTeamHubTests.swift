@@ -4,6 +4,22 @@ import XCTest
 @testable import FTCTeamHub
 
 final class FTCTeamHubTests: XCTestCase {
+    func testVerificationCooldownClampsBeforeIntegerConversion() {
+        let now = Date()
+        XCTAssertEqual(VerificationCooldown.seconds(until: .distantPast, now: now), 0)
+        XCTAssertEqual(VerificationCooldown.seconds(until: now.addingTimeInterval(4.2), now: now), 5)
+        XCTAssertEqual(VerificationCooldown.seconds(until: .distantFuture, now: now), 60)
+        XCTAssertEqual(VerificationCooldown.seconds(until: Date(timeIntervalSinceReferenceDate: .infinity), now: now), 0)
+    }
+
+    func testInventoryQRRejectsInvalidPayloadsAndPreservesLegacyIDs() {
+        let id = UUID()
+        XCTAssertEqual(InventoryQR.identifier(InventoryQR.payload(id)), id)
+        XCTAssertEqual(InventoryQR.identifier(id.uuidString), id)
+        XCTAssertNil(InventoryQR.identifier("https://example.invalid"))
+        XCTAssertNil(InventoryQR.identifier("ftcteamhub:item:invalid"))
+    }
+
     private let event = FTCEvent(season: 2026, code: "USNJSOM3", name: "Test meet", start: "2026-11-15",
                                  end: "2026-11-15", timezone: "America/New_York", location: nil, modifiedRules: nil)
 

@@ -20,6 +20,19 @@ final class WorkspaceSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testEmailVerificationScreenDoesNotCrash() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing-verification", "-appearance", "Dark"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Verify your email"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["I’ve Verified My Email"].exists)
+        XCTAssertTrue(app.buttons["Send Verification Link"].exists)
+        app.buttons["I’ve Verified My Email"].tap()
+        XCTAssertTrue(app.staticTexts["Verification is still pending. Open the latest email link and check again."].waitForExistence(timeout: 5))
+        capture("Email-verification-dark", from: app)
+    }
+
+    @MainActor
     func testLoginLayout() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing-login", "-appearance", "Light"]

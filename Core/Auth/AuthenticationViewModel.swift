@@ -48,6 +48,9 @@ final class AuthenticationViewModel {
     private var membershipListener: ListenerRegistration?
     private var generation = UUID()
     private var restoringAccount = true
+    private var emailAuthenticationInProgress = false
+    private var verificationSendInProgress = false
+    private var verificationCheckInProgress = false
     private var cachedMemberships = false
 
     private struct MembershipSnapshot: Codable {
@@ -70,6 +73,10 @@ final class AuthenticationViewModel {
             authState = .signedIn(user)
             return
         }
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing-verification") {
+            authState = .verifyEmail("test@example.invalid")
+            return
+        }
         if ProcessInfo.processInfo.arguments.contains("--ui-testing-login") {
             isGoogleConfigured = true
             isEmailConfigured = true
@@ -84,7 +91,7 @@ final class AuthenticationViewModel {
             return
         }
 
-        FirebaseApp.configure(options: options)
+        if FirebaseApp.app() == nil { FirebaseApp.configure(options: options) }
         let db = Firestore.firestore()
         let settings = db.settings
         settings.cacheSettings = MemoryCacheSettings()
@@ -103,7 +110,7 @@ final class AuthenticationViewModel {
         }
         authListener = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             Task { @MainActor in
-                guard let self, user?.uid == Auth.auth().currentUser?.uid else { return }
+                guard let self, !self.emailAuthenticationInProgress, user?.uid == Auth.auth().currentUser?.uid else { return }
                 await self.receive(user)
             }
         }
@@ -111,6 +118,9 @@ final class AuthenticationViewModel {
 
     func authenticate(email: String, password: String, create: Bool) async throws {
         guard backend != nil else { throw WorkspaceError.message("Email sign-in needs a configured build.") }
+        guard !emailAuthenticationInProgress else { throw WorkspaceError.message("Sign-in is already in progress.") }
+        emailAuthenticationInProgress = true
+        defer { emailAuthenticationInProgress = false }
         restoringAccount = false
         let address = email.trimmed.lowercased()
         guard address.contains("@"), !address.contains("/"), !password.isEmpty else {
@@ -128,10 +138,12 @@ final class AuthenticationViewModel {
                 : "Couldn’t sign in. Check your email, password and connection, or use your existing sign-in method."
             throw WorkspaceError.message(message)
         }
+        guard Auth.auth().currentUser?.uid == account.uid else { throw CancellationError() }
         if create, !account.isEmailVerified {
-            // The verification screen also offers a retry if the initial send fails.
+            // Complete the initial send before transitioning away from the sign-up form.
             try? await sendVerification()
         }
+        await receive(account)
     }
 
     func sendPasswordReset(email: String) async throws {
@@ -151,7 +163,11 @@ final class AuthenticationViewModel {
 
     func sendVerification() async throws {
         guard backend != nil, let user = Auth.auth().currentUser, !user.isEmailVerified,
-              verificationResendAt <= .now else { return }
+              verificationResendAt <= .now, !verificationSendInProgress else {
+            throw WorkspaceError.message("A verification email cannot be sent right now. Check your account or wait for the resend timer.")
+        }
+        verificationSendInProgress = true
+        defer { verificationSendInProgress = false }
         verificationResendAt = .now.addingTimeInterval(60)
         do {
             try await user.sendEmailVerification()
@@ -162,12 +178,15 @@ final class AuthenticationViewModel {
     }
 
     func checkEmailVerification() async throws -> Bool {
-        guard backend != nil, case .verifyEmail = authState, let account = Auth.auth().currentUser else { return false }
+        guard backend != nil, case .verifyEmail = authState, let account = Auth.auth().currentUser,
+              !verificationCheckInProgress, !verificationSendInProgress else { return false }
+        verificationCheckInProgress = true
+        defer { verificationCheckInProgress = false }
         try await account.reload()
-        guard Auth.auth().currentUser?.uid == account.uid, account.isEmailVerified else { return false }
-        _ = try await account.getIDToken(forcingRefresh: true)
+        guard let refreshed = Auth.auth().currentUser, refreshed.uid == account.uid, refreshed.isEmailVerified else { return false }
+        _ = try await refreshed.getIDToken(forcingRefresh: true)
         guard Auth.auth().currentUser?.uid == account.uid else { return false }
-        await receive(account)
+        await receive(refreshed)
         return true
     }
 

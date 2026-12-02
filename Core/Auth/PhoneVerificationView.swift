@@ -37,7 +37,7 @@ struct PhoneVerificationView: View {
                         .keyboardType(.numberPad).textContentType(.oneTimeCode)
                     Button("Verify and Link") { verify() }.disabled(working || code.count != 6)
                     TimelineView(.periodic(from: .now, by: 1)) { context in
-                        let wait = max(0, Int(ceil(resendAt.timeIntervalSince(context.date))))
+                        let wait = VerificationCooldown.seconds(until: resendAt, now: context.date)
                         Button(wait > 0 ? "Resend in \(wait)s" : "Resend Code") { send() }
                             .disabled(working || wait > 0)
                     }

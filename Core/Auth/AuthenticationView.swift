@@ -1,6 +1,15 @@
 import GoogleSignInSwift
 import SwiftUI
 
+// Clamp before converting to Int so invalid or extreme dates cannot trap.
+enum VerificationCooldown {
+    static func seconds(until date: Date, now: Date) -> Int {
+        let interval = date.timeIntervalSince(now)
+        guard interval.isFinite, interval > 0 else { return 0 }
+        return Int(ceil(min(interval, 60)))
+    }
+}
+
 struct AuthenticationView: View {
     @Environment(AuthenticationViewModel.self) private var auth
     @Environment(\.dynamicTypeSize) private var textSize
@@ -138,7 +147,7 @@ private struct EmailAccountView: View {
                 } else {
                     try await auth.authenticate(email: email, password: password, create: step == .create)
                     password = ""
-                    dismiss()
+                    // Auth state owns navigation; do not dismiss an already removed presenter.
                 }
             } catch {
                 password = ""
@@ -161,12 +170,13 @@ struct VerifyEmailView: View {
             VStack(alignment: .leading, spacing: DS.Spacing.lg) {
                 TeamIdentity(name: "Wild Circuits", number: 36611)
                 Text("Verify your email").font(DS.Font.display).accessibilityAddTraits(.isHeader)
+                Image(systemName: "envelope.badge.shield.half.filled").font(.system(size: 44)).foregroundStyle(DS.Color.accent).accessibilityHidden(true)
                 Text("Open the verification link for \(address), then return here. If the link has expired, request a new one.")
                     .foregroundStyle(DS.Color.detail)
-                Button("Check Verification") { check(showResult: true) }
+                Button("I’ve Verified My Email") { check(showResult: true) }
                     .buttonStyle(HubPrimaryAction()).disabled(working)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let wait = max(0, Int(ceil(auth.verificationResendAt.timeIntervalSince(context.date))))
+                    let wait = VerificationCooldown.seconds(until: auth.verificationResendAt, now: context.date)
                     Button(wait > 0 ? "Resend in \(wait)s" : "Send Verification Link") { resend() }
                         .disabled(working || wait > 0)
                 }
@@ -202,6 +212,7 @@ struct VerifyEmailView: View {
     }
 
     private func resend() {
+        guard !working else { return }
         working = true
         error = nil
         sent = false
