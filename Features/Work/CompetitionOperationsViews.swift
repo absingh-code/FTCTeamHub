@@ -183,6 +183,6 @@ struct PitBatteryLogView: View {
         let content = label.trimmed + " · " + number.formatted(.number.precision(.fractionLength(0...2))) + " V"
         context.insert(NotebookEntry(authorID: user.id, authorName: user.name, content: content, tags: ["Pit battery reading"]))
         do { try saveWorkspace(context, in: shared); voltage = ""; label = ""; error = nil }
-        catch { context.rollback(); error = "Couldn’t save this reading. Try again." }
+        catch { context.rollback(); self.error = "Couldn’t save this reading. Try again." }
     }
 }
