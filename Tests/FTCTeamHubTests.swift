@@ -4,6 +4,15 @@ import XCTest
 @testable import FTCTeamHub
 
 final class FTCTeamHubTests: XCTestCase {
+    func testOperationsTagsAndBatteryInput() {
+        XCTAssertTrue(OperationsProjection.matches([" Subsystem: Intake "], category: "subsystem: intake"))
+        XCTAssertFalse(OperationsProjection.matches(["Intake"], category: OperationsProjection.subsystemTag("Intake")))
+        XCTAssertEqual(OperationsProjection.batteryValue("12,45"), 12.45)
+        XCTAssertNil(OperationsProjection.batteryValue("nan"))
+        XCTAssertNil(OperationsProjection.batteryValue("-1"))
+        XCTAssertNil(OperationsProjection.batteryValue("not a reading"))
+    }
+
     func testVerificationCooldownClampsBeforeIntegerConversion() {
         let now = Date()
         XCTAssertEqual(VerificationCooldown.seconds(until: .distantPast, now: now), 0)

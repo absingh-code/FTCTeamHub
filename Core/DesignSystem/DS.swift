@@ -3,13 +3,13 @@ import UIKit
 
 enum DS {
     enum Color {
-        static let background = adaptive(0xF5F8FB, 0x0C131C)
-        static let surface = adaptive(0xFFFFFF, 0x162331)
-        static let raised = adaptive(0xE8EFF7, 0x203143)
-        static let stroke = adaptive(0xC9D7E6, 0x385066)
-        static let detail = adaptive(0x4C6277, 0xADBDCA)
-        static let action = adaptive(0x1C58AF, 0x63E0BC)
-        static let onAction = adaptive(0xFFFFFF, 0x0C131C)
+        static let background = adaptive(0xF5F6F8, 0x000000)
+        static let surface = adaptive(0xFFFFFF, 0x111113)
+        static let raised = adaptive(0xE9EBEF, 0x18181B)
+        static let stroke = adaptive(0xDCE0E5, 0x303034)
+        static let detail = adaptive(0x515862, 0xB4B4BE)
+        static let action = adaptive(0x1C58AF, 0x77A9FF)
+        static let onAction = adaptive(0xFFFFFF, 0x101827)
         static let labelPrimary = SwiftUI.Color.primary
         static let labelSecondary = SwiftUI.Color.secondary
         static let labelTertiary = SwiftUI.Color.secondary
@@ -47,7 +47,7 @@ enum DS {
 
     enum Radius {
         static let control: CGFloat = 12
-        static let row: CGFloat = 18
+        static let row: CGFloat = 22
     }
 
     enum Control {
@@ -71,6 +71,7 @@ struct HubSurface: ViewModifier {
 }
 
 struct HubPrimaryAction: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
@@ -79,6 +80,8 @@ struct HubPrimaryAction: ButtonStyle {
             .foregroundStyle(DS.Color.onAction)
             .background(DS.Color.action.opacity(configuration.isPressed ? 0.82 : 1),
                         in: RoundedRectangle(cornerRadius: DS.Radius.control))
+            .scaleEffect(reduceMotion || !configuration.isPressed ? 1 : 0.97)
+            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.8), value: configuration.isPressed)
     }
 }
 

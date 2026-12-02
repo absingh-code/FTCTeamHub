@@ -23,8 +23,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wildcircuits36611.teamhub
         INFOPLIST_FILE: Resources/Info.plist
-        MARKETING_VERSION: "1.4"
-        CURRENT_PROJECT_VERSION: "8"
+        MARKETING_VERSION: "1.5"
+        CURRENT_PROJECT_VERSION: "9"
         GENERATE_INFOPLIST_FILE: false
         "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": scripts/Simulator.entitlements
     dependencies:

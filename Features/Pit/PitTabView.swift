@@ -8,6 +8,8 @@ struct PitTabView: View {
     var body: some View {
         List {
             Section("Robot Operations") {
+                NavigationLink { RobotSystemsView() } label: { Label("Robot & CAD", systemImage: "cpu") }
+                NavigationLink { PitBatteryLogView() } label: { Label("Battery Log", systemImage: "battery.100percent") }
                 NavigationLink {
                     RobotIssuesView()
                 } label: {
@@ -35,6 +37,8 @@ struct PitTabView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Color.background)
         .navigationTitle("Pit")
         .listStyle(.insetGrouped)
     }

@@ -30,11 +30,12 @@ struct ChecklistHub: View {
                     } label: {
                         Label(template.title, systemImage: "checklist")
                     }
+                    .disabled(shared?.team.canEdit == false)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button("Edit Template") { edit = template }.tint(DS.Color.accent)
+                        if shared?.team.canEdit != false { Button("Edit Template") { edit = template }.tint(DS.Color.accent) }
                     }
                     .contextMenu {
-                        Button("Edit Template", systemImage: "pencil") { edit = template }
+                        if shared?.team.canEdit != false { Button("Edit Template", systemImage: "pencil") { edit = template } }
                     }
                 }
                 FormSaveError(message: error)
@@ -72,6 +73,7 @@ struct ChecklistHub: View {
     }
 
     private func open(_ template: ChecklistDefinition) {
+        guard shared?.team.canEdit != false else { return }
         if let run = runs.first(where: {
             $0.templateKey == template.id && $0.eventID == eventID &&
             $0.matchKey == match?.key.id && $0.completed == nil
@@ -125,7 +127,7 @@ private struct ChecklistRunView: View {
                             .foregroundStyle(.primary)
                     }
                     .accessibilityValue(checked ? "Checked" : "Unchecked")
-                    .disabled(run.completed != nil)
+                    .disabled(run.completed != nil || shared?.team.canEdit == false)
                 }
             }
             if run.completed == nil {
@@ -137,7 +139,7 @@ private struct ChecklistRunView: View {
                         save()
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!run.readyToComplete)
+                    .disabled(!run.readyToComplete || shared?.team.canEdit == false)
                     FormSaveError(message: error)
                 }
             }
@@ -199,7 +201,7 @@ private struct ChecklistTemplateEditor: View {
                             self.error = "Couldn’t save this template. Your edits are still here."
                         }
                     }
-                    .disabled(title.trimmed.isEmpty || lines.isEmpty)
+                    .disabled(title.trimmed.isEmpty || lines.isEmpty || shared?.team.canEdit == false)
                 }
             }
             .onAppear {

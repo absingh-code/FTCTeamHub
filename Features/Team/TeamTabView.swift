@@ -15,6 +15,11 @@ struct TeamTabView: View {
                     Link("FIRST Team Profile", destination: URL(string: "https://ftc-events.firstinspires.org/team/\(team.number)")!)
                 }
             }
+            Section("Competition & build") {
+                NavigationLink { RobotSystemsView() } label: { Label("Robot & CAD", systemImage: "cpu") }
+                NavigationLink { EngineeringSprintView() } label: { Label("Engineering Sprint", systemImage: "rectangle.3.group") }
+                NavigationLink { PitBatteryLogView() } label: { Label("Battery Log", systemImage: "battery.100percent") }
+            }
             Section("Team Tools") {
                 NavigationLink { WorkspaceSearchView() } label: { Label("Workspace Search", systemImage: "magnifyingglass") }
                 NavigationLink { InventoryInsightsView() } label: { Label("Inventory Insights", systemImage: "chart.bar") }
@@ -67,7 +72,10 @@ struct TeamTabView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Color.background)
         .navigationTitle("Hub")
+        .navigationBarTitleDisplayMode(.large)
     }
 }
 

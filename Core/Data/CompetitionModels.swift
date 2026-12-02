@@ -352,6 +352,14 @@ struct ChecklistDefinition: Identifiable {
             "Secure a charged battery", "Check connectors and fasteners", "Confirm starting configuration",
             "Select the planned autonomous routine", "Verify controllers and Driver Station"
         ]),
+        Self(id: "queue-ready", title: "Queue-ready inspection", items: [
+            "Record the mentor-approved battery reading in Battery Log",
+            "Confirm robot size and inspection status with the drive team",
+            "Confirm Driver Station pairing and controller assignments",
+            "Confirm the selected autonomous configuration",
+            "Confirm critical spares and tools are packed",
+            "Confirm the team’s queue assignment and match information"
+        ]),
         Self(id: "post-match", title: "Post-match", items: [
             "Inspect mechanisms", "Check the battery and connectors", "Record any new robot issues"
         ]),

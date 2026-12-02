@@ -95,6 +95,8 @@ private struct TasksListView: View {
 
 struct TaskEditor: View {
     var task: TaskItem?
+    var initialCategory = ""
+    var initialTitle = ""
     @Environment(\.modelContext) private var context
     @Environment(\.teamWorkspace) private var shared
     @Environment(\.dismiss) private var dismiss
@@ -169,6 +171,9 @@ struct TaskEditor: View {
                 date = task.deadline ?? .now
                 category = task.tags.joined(separator: ", ")
                 notes = task.notes ?? ""
+            } else if title.isEmpty && category.isEmpty {
+                title = initialTitle
+                category = initialCategory
             }
         }
     }
