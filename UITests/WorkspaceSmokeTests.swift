@@ -95,7 +95,14 @@ final class WorkspaceSmokeTests: XCTestCase {
     func testPracticeLabCountsCompletedTrials() {
         let app = launchWorkspace(appearance: "Dark")
         app.tabBars.buttons["Hub"].tap()
-        app.staticTexts["Practice Lab"].tap()
+        let practice = app.staticTexts["Practice Lab"]
+        for _ in 0..<6 {
+            if practice.exists && practice.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(practice.waitForExistence(timeout: 8))
+        XCTAssertTrue(practice.isHittable)
+        practice.tap()
         app.buttons["New Practice Session"].tap()
         let title = "Autonomous repeatability"
         let objective = app.textFields["Test objective"]
