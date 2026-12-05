@@ -19,6 +19,8 @@ struct MatchReportSummary: View {
 
     var body: some View {
         List { ReportSummarySections(report: report) }
+            .scrollContentBackground(.hidden)
+            .background(DS.Color.background)
             .navigationTitle("Match Report")
             .navigationBarTitleDisplayMode(.inline)
     }
@@ -42,6 +44,8 @@ struct ReviewMatchReport: View {
                 FormSaveError(message: error)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Color.background)
         .navigationTitle("Review Report")
         .navigationBarTitleDisplayMode(.inline)
     }

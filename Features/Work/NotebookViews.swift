@@ -5,6 +5,8 @@ struct NotebookListView: View {
     @Query(sort: \NotebookEntry.timestamp, order: .reverse) private var entries: [NotebookEntry]
     @State private var search = ""
     @State private var showingEditor = false
+    @State private var quickLog = false
+    @Environment(\.teamWorkspace) private var shared
 
     var body: some View {
         let shown = entries.filter { entry in
@@ -12,6 +14,10 @@ struct NotebookListView: View {
                 .contains { $0.localizedCaseInsensitiveContains(search.trimmed) }
         }
         List {
+            Section {
+                Button("Quick Log", systemImage: "square.and.pencil") { quickLog = true }
+                    .disabled(shared?.team.canEdit == false)
+            }
             Section("Engineering Notebook") {
                 if shown.isEmpty {
                     Text(entries.isEmpty ? "Record a decision, test, meeting or team resource." : "No entries match your search.")
@@ -32,6 +38,8 @@ struct NotebookListView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Color.background)
         .searchable(text: $search, prompt: "Search notes, categories, authors or links")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -39,6 +47,7 @@ struct NotebookListView: View {
             }
         }
         .sheet(isPresented: $showingEditor) { EntryEditorView() }
+        .sheet(isPresented: $quickLog) { EngineeringQuickLogView() }
     }
 }
 
@@ -136,5 +145,56 @@ private struct EntryEditorView: View {
             context.rollback()
             self.error = "Couldn’t save the notebook entry. Your edits are still here."
         }
+    }
+}
+
+
+struct EngineeringQuickLogView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.teamWorkspace) private var shared
+    @Environment(AuthenticationViewModel.self) private var auth
+    @Environment(\.dismiss) private var dismiss
+    @State private var match = ""
+    @State private var category = "Hardware tweak"
+    @State private var change = ""
+    @State private var result = ""
+    @State private var error: String?
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Context") {
+                    TextField("Match or session (optional)", text: $match)
+                    Picker("Category", selection: $category) {
+                        ForEach(["Hardware tweak", "Code change", "Repair", "Testing result"], id: \.self) { Text($0).tag($0) }
+                    }
+                }
+                Section("Change") {
+                    TextField("What changed and why?", text: $change, axis: .vertical).lineLimit(3...6)
+                }
+                Section("Result") {
+                    TextField("Outcome or next test", text: $result, axis: .vertical).lineLimit(2...5)
+                }
+                FormSaveError(message: error)
+            }
+            .scrollContentBackground(.hidden).background(DS.Color.background)
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Quick Log").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).disabled(change.trimmed.isEmpty || shared?.team.canEdit == false || change.count + result.count + match.count > 19000)
+                }
+            }
+        }
+    }
+    private func save() {
+        guard let user = auth.currentUser, shared?.team.canEdit != false, !change.trimmed.isEmpty,
+              change.count + result.count + match.count <= 19000 else { return }
+        let text = [match.trimmed.isEmpty ? nil : "Match/session: " + match.trimmed,
+                    "Change: " + change.trimmed,
+                    result.trimmed.isEmpty ? nil : "Result: " + result.trimmed].compactMap { $0 }.joined(separator: "\n\n")
+        context.insert(NotebookEntry(authorID: user.id, authorName: user.name, content: text, tags: [category, "Quick log"]))
+        do { try saveWorkspace(context, in: shared); dismiss() }
+        catch { context.rollback(); self.error = "Couldn’t save your log. Your text is still here." }
     }
 }

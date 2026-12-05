@@ -143,18 +143,48 @@ struct PitBatteryLogView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.teamWorkspace) private var shared
     @Environment(AuthenticationViewModel.self) private var auth
-    @State private var label = ""
+    @State private var batteryNumber = 1
+    @State private var status = "Ready"
+    @State private var matchCount = 0
     @State private var voltage = ""
     @State private var error: String?
     private var readings: [NotebookEntry] { entries.filter { $0.tags.contains("Pit battery reading") } }
+    private var label: String { String(format: "Bat %02d", batteryNumber) }
+    private var latest: [NotebookEntry] {
+        var seen = Set<String>()
+        return readings.filter { row in
+            guard let tag = row.tags.first(where: { $0.hasPrefix("Battery:") }) else { return false }
+            return seen.insert(tag).inserted
+        }.sorted { $0.content < $1.content }
+    }
 
     var body: some View {
         Form {
+            Section("Battery status") {
+                if latest.isEmpty { Text("No numbered batteries recorded.").foregroundStyle(.secondary) }
+                ForEach(latest) { entry in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(entry.content).font(.headline.monospacedDigit())
+                        HStack {
+                            let state = entry.tags.first(where: { $0.hasPrefix("Status:") }).map { String($0.dropFirst(7)) } ?? "Unknown"
+                            StatusLabel(title: state, icon: state == "Ready" ? "checkmark.circle" : "battery.50percent",
+                                        color: state == "Ready" ? DS.Color.ready : .secondary)
+                            Spacer()
+                            Text(entry.tags.first(where: { $0.hasPrefix("Matches:") }).map { String($0.dropFirst(8)) + " matches" } ?? "Match count unknown")
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
             Section {
-                TextField("Battery label", text: $label)
+                Stepper(label, value: $batteryNumber, in: 1...99)
+                Picker("Status", selection: $status) {
+                    ForEach(["Ready", "Charging", "In Bot", "Needs check"], id: \.self) { Text($0).tag($0) }
+                }
+                Stepper("Match count: \(matchCount)", value: $matchCount, in: 0...999)
                 TextField("Resting voltage (V)", text: $voltage).keyboardType(.decimalPad)
                 Button("Save Reading", systemImage: "checkmark.circle", action: save)
-                    .disabled(label.trimmed.isEmpty || label.count > 80 || OperationsProjection.batteryValue(voltage) == nil || shared?.team.canEdit == false)
+                    .disabled(OperationsProjection.batteryValue(voltage) == nil || shared?.team.canEdit == false)
                 FormSaveError(message: error)
             } header: {
                 Text("Record an existing reading")
@@ -179,10 +209,10 @@ struct PitBatteryLogView: View {
 
     private func save() {
         guard let user = auth.currentUser, shared?.team.canEdit != false,
-              let number = OperationsProjection.batteryValue(voltage), !label.trimmed.isEmpty, label.count <= 80 else { return }
+              let number = OperationsProjection.batteryValue(voltage) else { return }
         let content = label.trimmed + " · " + number.formatted(.number.precision(.fractionLength(0...2))) + " V"
-        context.insert(NotebookEntry(authorID: user.id, authorName: user.name, content: content, tags: ["Pit battery reading"]))
-        do { try saveWorkspace(context, in: shared); voltage = ""; label = ""; error = nil }
+        context.insert(NotebookEntry(authorID: user.id, authorName: user.name, content: content, tags: ["Pit battery reading", "Battery:" + label, "Status:" + status, "Matches:" + String(matchCount)]))
+        do { try saveWorkspace(context, in: shared); voltage = ""; error = nil }
         catch { context.rollback(); self.error = "Couldn’t save this reading. Try again." }
     }
 }

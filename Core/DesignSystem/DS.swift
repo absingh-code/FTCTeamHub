@@ -4,15 +4,16 @@ import UIKit
 enum DS {
     enum Color {
         static let background = adaptive(0xF5F6F8, 0x000000)
-        static let surface = adaptive(0xFFFFFF, 0x111113)
-        static let raised = adaptive(0xE9EBEF, 0x18181B)
-        static let stroke = adaptive(0xDCE0E5, 0x303034)
-        static let detail = adaptive(0x515862, 0xB4B4BE)
-        static let action = adaptive(0x1C58AF, 0x77A9FF)
-        static let onAction = adaptive(0xFFFFFF, 0x101827)
+        static let surface = adaptive(0xFFFFFF, 0x1C1C1E)
+        static let raised = adaptive(0xE9EBEF, 0x2C2C2E)
+        static let stroke = adaptive(0xDCE0E5, 0x202022)
+        static let detail = adaptive(0x515862, 0x8E8E93)
+        static let action = adaptive(0x1C58AF, 0x0A84FF)
+        static let onAction = adaptive(0xFFFFFF, 0x000000)
         static let labelPrimary = SwiftUI.Color.primary
         static let labelSecondary = SwiftUI.Color.secondary
         static let labelTertiary = SwiftUI.Color.secondary
+        static let ready = adaptive(0x248A3D, 0x30D158)
         static let accent = SwiftUI.Color("AccentColor")
 
         private static func adaptive(_ light: UInt32, _ dark: UInt32) -> SwiftUI.Color {
@@ -47,7 +48,7 @@ enum DS {
 
     enum Radius {
         static let control: CGFloat = 12
-        static let row: CGFloat = 22
+        static let row: CGFloat = 14
     }
 
     enum Control {
@@ -64,7 +65,7 @@ struct HubSurface: ViewModifier {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(raised ? DS.Color.raised : DS.Color.surface, in: RoundedRectangle(cornerRadius: DS.Radius.row))
             .overlay {
-                RoundedRectangle(cornerRadius: DS.Radius.row).strokeBorder(DS.Color.stroke, lineWidth: 1)
+                RoundedRectangle(cornerRadius: DS.Radius.row).strokeBorder(DS.Color.stroke.opacity(0.65), lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
     }

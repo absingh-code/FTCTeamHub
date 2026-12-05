@@ -64,6 +64,8 @@ struct ChecklistHub: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Color.background)
         .navigationTitle(match.map { "\($0.label) Checks" } ?? "Readiness")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $openRun) { ChecklistRunView(run: $0) }
@@ -124,7 +126,7 @@ private struct ChecklistRunView: View {
                     } label: {
                         Label(run.items[index], systemImage: checked ? "checkmark.circle.fill" : "circle")
                             .frame(minHeight: 44)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(checked ? DS.Color.ready : .primary)
                     }
                     .accessibilityValue(checked ? "Checked" : "Unchecked")
                     .disabled(run.completed != nil || shared?.team.canEdit == false)
@@ -144,6 +146,8 @@ private struct ChecklistRunView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Color.background)
         .navigationTitle(run.title)
         .navigationBarTitleDisplayMode(.inline)
     }
