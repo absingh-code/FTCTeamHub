@@ -5,15 +5,27 @@ import SwiftUI
 struct FTCTeamHubApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var auth = AuthenticationViewModel()
-    @AppStorage("appearance") private var appearance = Appearance.system.rawValue
+    @AppStorage("appearance") private var appearance = Appearance.dark.rawValue
+
+    @State private var showingLaunch = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ZStack {
+                ContentView()
+                if showingLaunch && !ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--ui-testing") }) {
+                    WildCircuitsLaunchView().transition(.opacity).zIndex(1)
+                }
+            }
                 .environment(auth)
                 .preferredColorScheme(Appearance(rawValue: appearance)?.scheme)
                 .tint(DS.Color.accent)
                 .task { auth.restore() }
+                .task {
+                    try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 1850))
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { showingLaunch = false }
+                }
                 .onOpenURL { _ = AppDelegate.handleAuthenticationURL($0) }
         }
     }

@@ -20,6 +20,30 @@ final class WorkspaceSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testEmailVerificationScreenDoesNotCrash() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing-verification", "-appearance", "Dark"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Verify your email"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["I’ve Verified My Email"].exists)
+        XCTAssertTrue(app.buttons["Send Verification Link"].exists)
+        app.buttons["I’ve Verified My Email"].tap()
+        XCTAssertTrue(app.staticTexts["Verification is still pending. Open the latest email link and check again."].waitForExistence(timeout: 5))
+        capture("Email-verification-dark", from: app)
+    }
+
+    @MainActor
+    func testEngineeringOperationsScreens() {
+        let app = launchWorkspace(appearance: "Dark")
+        app.tabBars.buttons["Hub"].tap()
+        let sprint = app.staticTexts["Engineering Sprint"]
+        XCTAssertTrue(sprint.waitForExistence(timeout: 8))
+        sprint.tap()
+        XCTAssertTrue(app.navigationBars["Engineering Sprint"].waitForExistence(timeout: 8))
+        capture("Engineering-sprint-dark", from: app)
+    }
+
+    @MainActor
     func testLoginLayout() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing-login", "-appearance", "Light"]
@@ -71,7 +95,14 @@ final class WorkspaceSmokeTests: XCTestCase {
     func testPracticeLabCountsCompletedTrials() {
         let app = launchWorkspace(appearance: "Dark")
         app.tabBars.buttons["Hub"].tap()
-        app.staticTexts["Practice Lab"].tap()
+        let practice = app.staticTexts["Practice Lab"]
+        for _ in 0..<6 {
+            if practice.exists && practice.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(practice.waitForExistence(timeout: 8))
+        XCTAssertTrue(practice.isHittable)
+        practice.tap()
         app.buttons["New Practice Session"].tap()
         let title = "Autonomous repeatability"
         let objective = app.textFields["Test objective"]

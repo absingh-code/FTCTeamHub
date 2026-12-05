@@ -22,7 +22,7 @@ struct FilmClip: Codable, Identifiable {
     var fileName: String { id.uuidString + "." + fileExtension }
 
     static func timecode(_ seconds: Double) -> String {
-        let rounded = Int(max(0, seconds.isFinite ? seconds : 0))
+        let rounded = Int(min(31_536_000, max(0, seconds.isFinite ? seconds : 0)))
         return "\(rounded / 60):" + String(format: "%02d", rounded % 60)
     }
 }

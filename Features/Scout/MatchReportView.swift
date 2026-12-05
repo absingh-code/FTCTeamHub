@@ -157,6 +157,9 @@ private struct MatchReportEditor: View {
                 TextField("Driver strategy or match notes", text: $report.notes, axis: .vertical).lineLimit(2...5)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Color.background)
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Match Draft")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -249,5 +252,6 @@ private struct ObservationCounter: View {
             .accessibilityLabel("Increase \(label)")
         }
         .fixedSize(horizontal: true, vertical: false)
+        .sensoryFeedback(.selection, trigger: value)
     }
 }

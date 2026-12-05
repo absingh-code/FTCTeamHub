@@ -11,7 +11,9 @@ python3 scripts/configure-firebase.py
 xcodegen generate
 xcodebuild -version
 
-xcodebuild -project FTCTeamHub.xcodeproj -scheme FTCTeamHub \
+## MLX upstream uses a build-tool plugin; CI has no interactive approval prompt.
+# Limit this invocation to the pinned, reviewed project dependencies.
+xcodebuild -skipPackagePluginValidation -project FTCTeamHub.xcodeproj -scheme FTCTeamHub \
   -configuration Release -destination 'generic/platform=iOS' \
   -archivePath "$archive" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
   archive 2>&1 | tee "$release/xcodebuild.log"

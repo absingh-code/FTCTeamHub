@@ -8,6 +8,8 @@ struct PitTabView: View {
     var body: some View {
         List {
             Section("Robot Operations") {
+                NavigationLink { RobotSystemsView() } label: { Label("Robot & CAD", systemImage: "cpu") }
+                NavigationLink { PitBatteryLogView() } label: { Label("Battery Log", systemImage: "battery.100percent") }
                 NavigationLink {
                     RobotIssuesView()
                 } label: {
@@ -35,6 +37,8 @@ struct PitTabView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Color.background)
         .navigationTitle("Pit")
         .listStyle(.insetGrouped)
     }
@@ -45,6 +49,7 @@ private struct InventoryListView: View {
     @State private var search = ""
     @State private var add = false
     @State private var filter = "All"
+    @State private var scanning = false
 
     private var filtered: [InventoryItem] {
         items.filter { item in
@@ -62,6 +67,7 @@ private struct InventoryListView: View {
                     ForEach(["All", "Low stock", "Maintenance"], id: \.self) { Text($0).tag($0) }
                 }
             }
+            Section { Button("Scan Part QR Code", systemImage: "qrcode.viewfinder") { scanning = true } }
             Section("Parts") {
                 if filtered.isEmpty {
                     Text(items.isEmpty ? "Add a part to track where it is and how many you have." : "No parts match those filters.")
@@ -97,6 +103,7 @@ private struct InventoryListView: View {
             }
         }
         .sheet(isPresented: $add) { NavigationStack { InventoryEditor() } }
+        .sheet(isPresented: $scanning) { InventoryQRLookupView() }
     }
 }
 
@@ -127,6 +134,7 @@ struct InventoryEditor: View {
                     Text("Maintenance").tag("maintenance")
                 }
             }
+            if let item { Section("QR Label") { InventoryQRLabel(item: item) } }
             if item != nil {
                 Section { Button("Delete Part", role: .destructive) { deleteConfirm = true } }
             }

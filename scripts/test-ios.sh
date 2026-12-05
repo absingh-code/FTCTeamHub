@@ -21,7 +21,9 @@ if [[ -e "$result" ]]; then
 fi
 
 status=0
-xcodebuild -project FTCTeamHub.xcodeproj -scheme FTCTeamHub \
+## MLX upstream uses a build-tool plugin; CI has no interactive approval prompt.
+# Limit this invocation to the pinned, reviewed project dependencies.
+xcodebuild -skipPackagePluginValidation -project FTCTeamHub.xcodeproj -scheme FTCTeamHub \
   -destination "platform=iOS Simulator,id=$device" -resultBundlePath "$result" \
   -parallel-testing-enabled NO -test-timeouts-enabled YES \
   -default-test-execution-time-allowance 120 CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \

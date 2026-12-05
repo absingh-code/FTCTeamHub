@@ -1,20 +1,37 @@
 import GoogleSignInSwift
 import SwiftUI
 
+// Clamp before converting to Int so invalid or extreme dates cannot trap.
+enum VerificationCooldown {
+    static func seconds(until date: Date, now: Date) -> Int {
+        let interval = date.timeIntervalSince(now)
+        guard interval.isFinite, interval > 0 else { return 0 }
+        return Int(ceil(min(interval, 60)))
+    }
+}
+
 struct AuthenticationView: View {
     @Environment(AuthenticationViewModel.self) private var auth
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var email = ""
     @State private var showingEmail = false
+    @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = 46
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Spacing.xxl) {
                 TeamIdentity(name: "Wild Circuits", number: 36611)
                 VStack(alignment: .leading, spacing: DS.Spacing.sm) {
-                    Text("Team Hub").font(DS.Font.display).accessibilityAddTraits(.isHeader)
-                    Text("Scout matches and coordinate with your team.")
+                    Text("Team Hub").font(.system(size: heroSize, weight: .bold)).tracking(-1.8).accessibilityAddTraits(.isHeader)
+                    Text("Your team, from practice to competition.")
                         .font(.body).foregroundStyle(DS.Color.detail)
+                    HStack(spacing: 5) {
+                        Image(systemName: "flag.checkered")
+                        Text("Competition")
+                        Text("·")
+                        Text("Engineering")
+                    }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 }
                 if auth.isEmailConfigured || auth.isGoogleConfigured {
                     VStack(alignment: .leading, spacing: DS.Spacing.lg) {
@@ -41,7 +58,8 @@ struct AuthenticationView: View {
                         if auth.isSigningIn { ProgressView("Signing in") }
                         if case .error(let message) = auth.authState { FormSaveError(message: message) }
                     }
-                    .modifier(HubSurface())
+                    Label("Private team access · Invitation required", systemImage: "lock.shield")
+                        .font(.footnote).foregroundStyle(.secondary)
                 } else {
                     DataNotice(title: "Sign-in unavailable",
                                detail: "Contact your team administrator for a build connected to the team workspace.",
@@ -54,6 +72,7 @@ struct AuthenticationView: View {
             .frame(maxWidth: .infinity)
         }
         .background(DS.Color.background)
+        .scrollDismissesKeyboard(.interactively)
         .sheet(isPresented: $showingEmail) { EmailAccountView(email: $email) }
     }
 }
@@ -100,6 +119,9 @@ private struct EmailAccountView: View {
                 }
                 .disabled(working)
             }
+            .scrollContentBackground(.hidden)
+            .background(DS.Color.background)
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working) } }
@@ -135,7 +157,7 @@ private struct EmailAccountView: View {
                 } else {
                     try await auth.authenticate(email: email, password: password, create: step == .create)
                     password = ""
-                    dismiss()
+                    // Auth state owns navigation; do not dismiss an already removed presenter.
                 }
             } catch {
                 password = ""
@@ -158,12 +180,13 @@ struct VerifyEmailView: View {
             VStack(alignment: .leading, spacing: DS.Spacing.lg) {
                 TeamIdentity(name: "Wild Circuits", number: 36611)
                 Text("Verify your email").font(DS.Font.display).accessibilityAddTraits(.isHeader)
+                Image(systemName: "envelope.badge.shield.half.filled").font(.system(size: 44)).foregroundStyle(DS.Color.accent).accessibilityHidden(true)
                 Text("Open the verification link for \(address), then return here. If the link has expired, request a new one.")
                     .foregroundStyle(DS.Color.detail)
-                Button("Check Verification") { check(showResult: true) }
+                Button("I’ve Verified My Email") { check(showResult: true) }
                     .buttonStyle(HubPrimaryAction()).disabled(working)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let wait = max(0, Int(ceil(auth.verificationResendAt.timeIntervalSince(context.date))))
+                    let wait = VerificationCooldown.seconds(until: auth.verificationResendAt, now: context.date)
                     Button(wait > 0 ? "Resend in \(wait)s" : "Send Verification Link") { resend() }
                         .disabled(working || wait > 0)
                 }
@@ -199,6 +222,7 @@ struct VerifyEmailView: View {
     }
 
     private func resend() {
+        guard !working else { return }
         working = true
         error = nil
         sent = false
@@ -242,24 +266,20 @@ struct MembershipView: View {
                     }
                 }
                 Section {
+                    if auth.teams.isEmpty {
+                        Button("Join Wild Circuits", systemImage: "person.badge.plus") { join("wildcircuits36611") }
+                            .disabled(joining || auth.checkingMembership)
+                        Text("Use the email your team administrator invited.").font(.footnote).foregroundStyle(.secondary)
+                    }
                     TextField("Workspace code", text: $code)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button(joining ? "Accepting invitation" : "Accept Invitation") {
-                        joining = true
-                        joinError = nil
-                        Task {
-                            defer { joining = false }
-                            do { try await auth.acceptInvite(code) }
-                            catch let error as WorkspaceError { joinError = error.localizedDescription }
-                            catch { joinError = "Couldn’t accept the invitation. Check the code and your connection." }
-                        }
-                    }
+                    Button(joining ? "Accepting invitation" : "Accept Invitation") { join(code) }
                     .disabled(code.trimmed.isEmpty || joining || auth.checkingMembership)
                     FormSaveError(message: joinError)
                 } header: {
                     Text("Join your team")
                 } footer: {
-                    Text("Ask a team administrator to invite this verified email and send you the workspace code.")
+                    Text("Your administrator must invite your verified email first. For other teams, enter their workspace code.")
                 }
                 Button("Check Team Access Again") { Task { await auth.refreshMemberships() } }
                     .disabled(auth.checkingMembership || joining)
@@ -268,4 +288,17 @@ struct MembershipView: View {
             .toolbar { Button("Sign Out", action: auth.signOut).disabled(joining) }
         }
     }
+
+    private func join(_ workspaceCode: String) {
+        guard !joining, !auth.checkingMembership else { return }
+        joining = true
+        joinError = nil
+        Task {
+            defer { joining = false }
+            do { try await auth.acceptInvite(workspaceCode) }
+            catch let error as WorkspaceError { joinError = error.localizedDescription }
+            catch { joinError = "Couldn’t accept the invitation. Confirm your invited email and try again." }
+        }
+    }
+
 }

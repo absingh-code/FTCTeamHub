@@ -45,7 +45,10 @@ struct ScoutTabView: View {
                 case .assignments: assignmentList
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(DS.Color.background)
             .navigationTitle("Scout")
+            .navigationBarTitleDisplayMode(.large)
             .listStyle(.insetGrouped)
             .searchable(text: $search, prompt: "Match, event, team or notes")
             .toolbar {

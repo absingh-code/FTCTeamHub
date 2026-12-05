@@ -32,6 +32,7 @@ struct TodayTabView: View {
                     homeHeader
                     nextMatch
                     shortcuts
+                    operationsOverview
                 }
                 .listRowInsets(EdgeInsets(top: 5, leading: DS.Spacing.xl, bottom: 5, trailing: DS.Spacing.xl))
                 .listRowSeparator(.hidden)
@@ -63,7 +64,27 @@ struct TodayTabView: View {
                     }
                     Button("See Team Tasks", systemImage: "arrow.right") { openTab(.work) }
                 }
+                Section("Upcoming Competitions") {
+                    let upcoming = (competition.events?.value ?? []).filter {
+                        ($0.lastDay ?? $0.firstDay ?? "") >= Date.now.formatted(.iso8601.year().month().day())
+                    }.sorted { ($0.firstDay ?? "9999") < ($1.firstDay ?? "9999") }
+                    if upcoming.isEmpty { Text("No upcoming competitions in the loaded season.").foregroundStyle(.secondary) }
+                    ForEach(upcoming.prefix(4)) { event in
+                        Button {
+                            competition.choose(event)
+                            openTab(.competition)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(event.name).foregroundStyle(.primary)
+                                Text(event.dateLabel ?? "Dates pending").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    NavigationLink { TeamCalendarView() } label: { Label("Full Team Calendar", systemImage: "calendar") }
+                }
                 Section("Quick Actions") {
+                    NavigationLink { WorkspaceSearchView() } label: { Label("Search Workspace", systemImage: "magnifyingglass") }
+                    NavigationLink { InventoryInsightsView() } label: { Label("Inventory Insights", systemImage: "chart.bar") }
                     if shared?.team.canEdit != false {
                         Button("Scout a Match", systemImage: "binoculars") { openTab(.scout) }
                         Button("Report a Robot Issue", systemImage: "wrench.and.screwdriver") { addingIssue = true }
@@ -109,7 +130,7 @@ struct TodayTabView: View {
             .scrollContentBackground(.hidden)
             .background(DS.Color.background)
             .navigationTitle("Home")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
@@ -122,6 +143,39 @@ struct TodayTabView: View {
             .sheet(isPresented: $addingIssue) { RobotIssueFormSheet() }
             .sheet(isPresented: $addingTask) { NavigationStack { TaskEditor() } }
         }
+    }
+
+    private var operationsOverview: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.md) {
+            Text("Team readiness").font(.headline).accessibilityAddTraits(.isHeader)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DS.Spacing.lg) { readinessMetrics }
+                VStack(alignment: .leading, spacing: DS.Spacing.sm) { readinessMetrics }
+            }
+            NavigationLink { RobotSystemsView() } label: {
+                Label("Robot & CAD", systemImage: "cpu")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(.borderless)
+            NavigationLink { EngineeringSprintView() } label: {
+                Label("Engineering Sprint", systemImage: "rectangle.3.group")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(.borderless)
+        }.modifier(HubSurface())
+    }
+
+    @ViewBuilder private var readinessMetrics: some View {
+        metric("Critical issues", value: critical.count, icon: "exclamationmark.triangle")
+        metric("Low stock", value: inventory.filter { $0.quantity <= $0.lowStockThreshold }.count, icon: "shippingbox")
+        metric("Open tasks", value: tasks.filter { $0.status != "done" }.count, icon: "checklist")
+    }
+
+    private func metric(_ label: String, value: Int, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Image(systemName: icon).font(.caption).foregroundStyle(.secondary)
+            Text(value.formatted()).font(.title2.weight(.semibold).monospacedDigit())
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
     }
 
     private var homeHeader: some View {

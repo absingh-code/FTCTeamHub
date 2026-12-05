@@ -22,6 +22,8 @@ struct ScrimmagesView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Color.background)
         .navigationTitle("Scrimmages")
         .toolbar {
             if workspace.team.canCoordinate { Button("New Scrimmage", systemImage: "plus") { showing = true } }
@@ -127,7 +129,7 @@ private struct ScrimmageRoundView: View {
                 LabeledContent("Scout", value: memberName(round.scoutID))
                 LabeledContent("Drive lead", value: memberName(round.driveLeadID))
                 if let red = round.redScore, let blue = round.blueScore {
-                    LabeledContent("Internal score · red / blue", value: "\(red) / \(blue)")
+                    LabeledContent("Internal score · red / blue", value: "\(red) / \(blue)").monospacedDigit()
                 }
                 NavigationLink {
                     FilmLibraryView(library: workspace.film, matchKey: "scrimmage:\(round.id)",

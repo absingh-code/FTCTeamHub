@@ -6,6 +6,7 @@ struct TeamTabView: View {
     @Environment(\.teamWorkspace) private var workspace
     @AppStorage("localAssistantEnabled") private var localAssistantEnabled = true
     @State private var showingInvite = false
+    @State private var quickLog = false
 
     var body: some View {
         List {
@@ -15,7 +16,16 @@ struct TeamTabView: View {
                     Link("FIRST Team Profile", destination: URL(string: "https://ftc-events.firstinspires.org/team/\(team.number)")!)
                 }
             }
+            Section("Competition & build") {
+                Button("Engineering Quick Log", systemImage: "square.and.pencil") { quickLog = true }.disabled(workspace?.team.canEdit == false)
+                NavigationLink { RobotSystemsView() } label: { Label("Robot & CAD", systemImage: "cpu") }
+                NavigationLink { EngineeringSprintView() } label: { Label("Engineering Sprint", systemImage: "rectangle.3.group") }
+                NavigationLink { PitBatteryLogView() } label: { Label("Battery Log", systemImage: "battery.100percent") }
+            }
             Section("Team Tools") {
+                NavigationLink { WorkspaceSearchView() } label: { Label("Workspace Search", systemImage: "magnifyingglass") }
+                NavigationLink { InventoryInsightsView() } label: { Label("Inventory Insights", systemImage: "chart.bar") }
+                NavigationLink { TeamCalendarView() } label: { Label("Team Calendar", systemImage: "calendar") }
                 NavigationLink(value: HubArea.work) { Label("Work", systemImage: "checklist") }
                 NavigationLink(value: HubArea.pit) { Label("Pit", systemImage: "wrench.and.screwdriver") }
                 NavigationLink { PracticeLabView() } label: { Label("Practice Lab", systemImage: "stopwatch") }
@@ -64,7 +74,11 @@ struct TeamTabView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Color.background)
+        .sheet(isPresented: $quickLog) { EngineeringQuickLogView() }
         .navigationTitle("Hub")
+        .navigationBarTitleDisplayMode(.large)
     }
 }
 
@@ -154,12 +168,16 @@ private struct InviteView: View {
             Form {
                 if invited {
                     Section("Invitation ready") {
-                        Text("Share this workspace code with \(email.trimmed). They can accept it after signing in with that verified email.")
-                        ShareLink(item: workspace.team.id) { Label("Share Workspace Code", systemImage: "square.and.arrow.up") }
+                        Text("Invitation saved for \(email.trimmed). They can sign in using this exact verified email and tap Join Wild Circuits (for team 36611). Other teams can use the workspace code.")
+                        LabeledContent("Workspace code", value: workspace.team.id)
+                        ShareLink(item: "You are invited to \(workspace.team.name) Team Hub. Open the app, sign in with the invited email, then tap Join Wild Circuits if joining FTC 36611, or enter workspace code \(workspace.team.id).") {
+                            Label("Share Invitation", systemImage: "square.and.arrow.up")
+                        }
                     }
                 } else {
-                    TextField("Email address", text: $email)
+                    TextField("Teammate’s email address", text: $email)
                         .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Text("Invite their sign-in email. Only that verified account can accept.").font(.footnote).foregroundStyle(.secondary)
                     Picker("Role", selection: $role) {
                         ForEach(["member", "scout", "viewer"], id: \.self) { Text($0.capitalized).tag($0) }
                     }
@@ -195,7 +213,7 @@ private struct InviteView: View {
 
 struct AccountSettingsView: View {
     @Environment(AuthenticationViewModel.self) private var auth
-    @AppStorage("appearance") private var appearance = Appearance.system.rawValue
+    @AppStorage("appearance") private var appearance = Appearance.dark.rawValue
     @AppStorage("localAssistantEnabled") private var localAssistantEnabled = true
     @State private var signOut = false
     @State private var archive: LegacyArchive?
